@@ -116,6 +116,13 @@ function burst(x: number, y: number, n: number, color: string, speed: number, gr
   }
 }
 
+function ring(x: number, y: number, color: string) {
+  for (let i = 0; i < 24; i++) {
+    const a = (i / 24) * Math.PI * 2;
+    parts.push({ x, y, vx: Math.cos(a) * 2.6, vy: Math.sin(a) * 2.6, life: 0.45, max: 0.45, size: 2.4, color, grav: 0 });
+  }
+}
+
 function startLevel(i: number) {
   if (i < 0) { goSelect(); return; }
   levelIndex = i; sim = new Sim(LEVELS[i]);
@@ -141,7 +148,7 @@ function handleEvents(evs: SimEvent[]) {
       case 'die': sfx.die(); shake = 9; burst(e.x, e.y, 34, e.cause === 'laser' ? C.magenta : '#ffd1e0', 4.5, 0.18, 3); burst(e.x, e.y, 14, C.cyan, 3, 0.25, 2); break;
       case 'plate': sfx.plate(e.on); burst(e.x, e.y, 6, C.white, 1.2, 0.05, 1.5, true); break;
       case 'door': sfx.door(e.open); break;
-      case 'freeze': sfx.freeze(); break;
+      case 'freeze': break;
       case 'win': onWin(e.x, e.y); break;
     }
   }
@@ -183,6 +190,12 @@ function tick() {
     sim.step(inp);
     if (sim.p.onGround && Math.floor(sim.p.walk / Math.PI) !== Math.floor(prevWalk / Math.PI)) sfx.step();
     handleEvents(sim.events);
+    if (sim.status === 'play') for (let i = 0; i < sim.takes.length; i++) {
+      if (sim.t === sim.takes[i].len - 1) {
+        const e = sim.echoPos(i);
+        sfx.freeze(); ring(e.x + BW / 2, e.y + BH / 2, C.amber);
+      }
+    }
     if (levelIntro > 0) levelIntro -= DT;
   }
   if (screen === 'won') wonTimer += DT;
@@ -257,7 +270,7 @@ function renderLevel(s: Sim) {
   const sc = Math.min((cw - 24 * ui) / W, (ch - top - bottom) / H);
   view = { s: sc, ox: (cw - W * sc) / 2, oy: top + (ch - top - bottom - H * sc) / 2 };
   const key = `${levelIndex}:${sc.toFixed(4)}:${dpr}`;
-  if (key !== tileCacheKey) { tileCache = renderTiles(s, sc * dpr); tileCacheKey = key; }
+  if (key !== tileCacheKey) { tileCache = renderTiles(s, sc * dpr, `TEST ${String(levelIndex + 1).padStart(2, '0')}`); tileCacheKey = key; }
   const shx = (Math.random() - 0.5) * shake, shy = (Math.random() - 0.5) * shake;
   // frame glow behind level
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -278,6 +291,9 @@ function renderLevel(s: Sim) {
     const yy = ey - 8 - ((time * 30 + i * 12) % 36);
     ctx.globalAlpha = 1 - (ey - yy) / 44; ctx.fillRect(ex - 12, yy, 24, 1.5); ctx.globalAlpha = 1;
   }
+  ctx.strokeStyle = 'rgba(125,255,155,0.55)'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(ex - 18, ey - 4); ctx.lineTo(ex - 18, ey - 40); ctx.quadraticCurveTo(ex, ey - 54, ex + 18, ey - 40); ctx.lineTo(ex + 18, ey - 4); ctx.stroke();
+  ctx.font = 'bold 7px ui-monospace, Menlo, monospace'; ctx.textAlign = 'center'; ctx.fillStyle = C.green; ctx.fillText('DOCK', ex, ey - 56);
   ctx.strokeStyle = C.green; ctx.lineWidth = 1.5;
   ctx.beginPath(); ctx.moveTo(ex - 6, ey - 30); ctx.lineTo(ex + 2, ey - 38); ctx.lineTo(ex - 1, ey - 32); ctx.lineTo(ex + 6, ey - 40); ctx.stroke();
 

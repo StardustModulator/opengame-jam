@@ -32,11 +32,12 @@ await page.screenshot({ path: out + 'title.png' });
 await page.keyboard.press('Space');
 await page.waitForTimeout(400);
 await page.keyboard.down('ArrowRight');
-for (let i = 0; i < 14; i++) {
-  await page.waitForTimeout(160);
-  const s = await page.evaluate(() => { const s = window.__teach.sim; return { x: s.p.x, st: s.status }; });
-  if ([300, 520, 640].some((x) => s.x > x - 40 && s.x < x)) { await page.keyboard.down('Space'); await page.waitForTimeout(220); await page.keyboard.up('Space'); }
-  if (i === 6) await page.screenshot({ path: out + 'level1-run.png' });
+for (let i = 0; i < 150; i++) {
+  await page.waitForTimeout(60);
+  if (await page.evaluate(() => window.__teach.sim.status === 'won')) break;
+  const need = await page.evaluate(() => { const s = window.__teach.sim; const ahead = (d) => s.tileAt(Math.floor((s.p.x + 11 + d) / 32), Math.floor((s.p.y + 20) / 32)); return s.p.onGround && [24, 40, 56].some((d) => ahead(d) === '#' || ahead(d) === '^'); });
+  if (need) { await page.keyboard.down('Space'); await page.waitForTimeout(260); await page.keyboard.up('Space'); }
+  if (i === 18) await page.screenshot({ path: out + 'level1-run.png' });
 }
 await page.keyboard.up('ArrowRight');
 const l1 = await page.evaluate(() => ({ screen: window.__teach.screen, status: window.__teach.sim.status, x: window.__teach.sim.p.x }));

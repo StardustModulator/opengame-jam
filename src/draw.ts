@@ -96,7 +96,7 @@ export function drawBot(ctx: CanvasRenderingContext2D, cx: number, by: number, f
 }
 
 /** Pre-render the static tile layer for a level at the given pixel scale. */
-export function renderTiles(sim: Sim, scale: number): HTMLCanvasElement {
+export function renderTiles(sim: Sim, scale: number, label = ''): HTMLCanvasElement {
   const cv = document.createElement('canvas');
   cv.width = Math.ceil(sim.cols * T * scale); cv.height = Math.ceil(sim.rows * T * scale);
   const ctx = cv.getContext('2d')!;
@@ -112,7 +112,36 @@ export function renderTiles(sim: Sim, scale: number): HTMLCanvasElement {
   // big faint wall panels
   ctx.strokeStyle = 'rgba(95,216,255,0.05)'; ctx.lineWidth = 2;
   for (let x = 0; x < W; x += T * 6) for (let y = 0; y < H; y += T * 4) { rr(ctx, x + 6, y + 6, T * 6 - 12, T * 4 - 12, 8); ctx.stroke(); }
-  // warning stripes above floor at spawn
+  // stencilled chamber label
+  if (label) {
+    ctx.save(); ctx.font = `900 ${T * 3.2}px system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = 'rgba(95,216,255,0.035)'; ctx.fillText(label, W / 2, H * 0.36); ctx.restore();
+  }
+  // back-wall machinery: pipes, cables, lamps (drawn before walls so walls cover them)
+  const rnd = mulberry(sim.cols * 31 + sim.rows * 7 + label.length * 13 + sim.def.name.length);
+  ctx.lineCap = 'round';
+  for (let k = 0; k < 2; k++) {
+    const py = T * (2.5 + k * 3.2 + rnd() * 1.5);
+    ctx.strokeStyle = '#18223f'; ctx.lineWidth = 9; ctx.beginPath(); ctx.moveTo(0, py); ctx.lineTo(W, py); ctx.stroke();
+    ctx.strokeStyle = 'rgba(95,216,255,0.08)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(0, py - 3); ctx.lineTo(W, py - 3); ctx.stroke();
+    for (let x = T * 2 + rnd() * T * 3; x < W; x += T * (3 + rnd() * 4)) { ctx.fillStyle = '#222d52'; ctx.fillRect(x - 3, py - 7, 6, 14); }
+  }
+  for (let k = 0; k < 3; k++) {
+    const x = T * (3 + rnd() * (sim.cols - 6));
+    ctx.strokeStyle = '#151e3a'; ctx.lineWidth = 7; ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
+  }
+  ctx.strokeStyle = 'rgba(20,28,55,0.9)'; ctx.lineWidth = 2;
+  for (let k = 0; k < 4; k++) {
+    const x0 = rnd() * W, x1 = x0 + T * (2 + rnd() * 5), sag = T * (0.6 + rnd() * 1.5), y0 = T * 1.1;
+    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.quadraticCurveTo((x0 + x1) / 2, y0 + sag, x1, y0); ctx.stroke();
+  }
+  for (let x = T * 3; x < W - T; x += T * 6) {
+    const cone = ctx.createLinearGradient(0, T, 0, T * 7);
+    cone.addColorStop(0, 'rgba(160,230,255,0.10)'); cone.addColorStop(1, 'rgba(160,230,255,0)');
+    ctx.fillStyle = cone; ctx.beginPath(); ctx.moveTo(x - 8, T + 4); ctx.lineTo(x + 8, T + 4); ctx.lineTo(x + T * 1.6, T * 7); ctx.lineTo(x - T * 1.6, T * 7); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#2c3a63'; rr(ctx, x - 10, T, 20, 5, 2); ctx.fill();
+    ctx.fillStyle = 'rgba(200,245,255,0.8)'; ctx.fillRect(x - 6, T + 4, 12, 1.5);
+  }
   const solid = (tx: number, ty: number) => sim.tileAt(tx, ty) === '#';
   for (let ty = 0; ty < sim.rows; ty++) for (let tx = 0; tx < sim.cols; tx++) {
     const c = sim.grid[ty][tx], x = tx * T, y = ty * T;
@@ -153,4 +182,8 @@ export function renderTiles(sim: Sim, scale: number): HTMLCanvasElement {
     }
   }
   return cv;
+}
+
+function mulberry(a: number) {
+  return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
