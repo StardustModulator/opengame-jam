@@ -807,6 +807,8 @@ requestAnimationFrame(() => requestAnimationFrame(() => { try { og()?.ready?.();
   startLevel,
   play(i: number, ops: Op[], intro = 0) { startLevel(i); levelIntro = intro; playback = { ops, i: 0 }; },
   get playing() { return !!playback; },
+  get progress() { return playback ? playback.i : 1e9; },
+  levelIndexOf(n: string) { return LEVELS.findIndex((l) => l.name === n); },
 };
 
 requestAnimationFrame((n) => { last = n; frame(n); });

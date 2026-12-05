@@ -19,7 +19,7 @@ export const LEVELS: LevelDef[] = [
   {
     name: 'BOOT SEQUENCE',
     hint: 'A/D or ←/→ to move · SPACE to jump · reach the charging dock',
-    tapes: 0, parTakes: 0, parTime: 6,
+    tapes: 0, parTakes: 0, parTime: 5,
     map: [
       '##############################',
       ...open(12),
@@ -58,7 +58,7 @@ export const LEVELS: LevelDef[] = [
   {
     name: 'STACK',
     hint: 'Echoes replay your exact path, then freeze. Stand on one, then teach another.',
-    tapes: 2, parTakes: 2, parTime: 9,
+    tapes: 2, parTakes: 2, parTime: 10,
     map: [
       '##############################',
       ...open(10),
@@ -164,7 +164,7 @@ export const LEVELS: LevelDef[] = [
   {
     name: 'TOWER',
     hint: 'Freeze takes in the air to build a staircase. Echo tops must be within one jump.',
-    tapes: 3, parTakes: 2, parTime: 10,
+    tapes: 3, parTakes: 2, parTime: 11,
     map: [
       '##############################',
       ...open(7),
@@ -241,7 +241,7 @@ export const LEVELS: LevelDef[] = [
   {
     name: 'BELTWAY',
     hint: 'Belts, a pit, a wall and a door. Two takes.',
-    tapes: 2, parTakes: 2, parTime: 9,
+    tapes: 2, parTakes: 2, parTime: 10,
     map: [
       '##############################',
       '#......................A.....#',
@@ -265,7 +265,7 @@ export const LEVELS: LevelDef[] = [
   {
     name: 'DOUBLE TAP',
     hint: 'Two buttons, two doors. Can one echo press both?',
-    tapes: 2, parTakes: 1, parTime: 6,
+    tapes: 2, parTakes: 1, parTime: 4,
     timer: 150,
     map: [
       '##############################',
@@ -315,7 +315,7 @@ export const LEVELS: LevelDef[] = [
   {
     name: 'RUSH HOUR',
     hint: 'The belt fights you and the door will not wait. Time the button.',
-    tapes: 1, parTakes: 1, parTime: 9,
+    tapes: 1, parTakes: 1, parTime: 6,
     timer: 150,
     map: [
       '##############################',
@@ -340,7 +340,7 @@ export const LEVELS: LevelDef[] = [
   {
     name: 'FINAL CALIBRATION',
     hint: 'Everything you have learned. Door, ledge, laser, wall.',
-    tapes: 5, parTakes: 4, parTime: 13,
+    tapes: 5, parTakes: 4, parTime: 15,
     map: [
       '##############################',
       ...open(10, '#......A.........Y...........#'),
