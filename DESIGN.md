@@ -31,10 +31,41 @@ You are SERVO, a tiny factory robot in **teach mode**: every run you record can 
 - Plates (lowercase channel) open matching doors and switch off matching lasers while anything stands on them.
 - Each level has a tape budget (max takes), a par time and par takes. Gears: 1 for docking, 1 for ≤ par takes, 1 for ≤ par time.
 
+## Mechanics added in v0.2
+- **Conveyor belts** (`<` `>`): push the robot 1.5 px/tick; echoes ignore them (they replay positions).
+- **Lifts**: either timed (ping-pong on a fixed period, so they rewind exactly with every take) or powered by a plate channel. You ride lifts; echoes that rode a lift replay that ride, so you can stand on an echo's head while it rides (PIGGYBACK).
+- **One-shot timer buttons** (`c` `d`): a fresh press powers the channel for `timer` ticks (2.5 s). A frozen echo sitting on one fires it only once, so timing the echo is the puzzle (ONE-SHOT, DOUBLE TAP, RUSH HOUR).
+- **Horizontal lasers** across a shaft (SHAFT).
+
+## Level list (18, difficulty curve)
+| # | Name | Teaches / combines | Tapes | Par takes |
+|---|---|---|---|---|
+| 1 | Boot Sequence | run, jump, dock | 0 | 0 |
+| 2 | Hold | record a take on a plate | 1 | 1 |
+| 3 | Step | frozen echo as a step | 1 | 1 |
+| 4 | Stack | stack two echoes | 2 | 2 |
+| 5 | Relay | one echo per plate, undo | 2 | 2 |
+| 6 | Belt Drive | belts move you, not echoes | 1 | 1 |
+| 7 | Freeze Frame | freeze a take in mid-air | 1 | 1 |
+| 8 | Laser Ledge | echoes ignore lasers; step + plate | 2 | 2 |
+| 9 | Power Lift | plate-powered lift, echo timing | 1 | 1 |
+| 10 | Tower | mid-air staircase | 3 | 2 |
+| 11 | One-Shot | timer button pressed by an echo | 1 | 1 |
+| 12 | Piggyback | ride an echo riding a lift | 1 | 1 |
+| 13 | Open Loop | door + mid-air bridge | 3 | 2 |
+| 14 | Beltway | belts + pit + wall + door | 2 | 2 |
+| 15 | Double Tap | two timer doors, one clever echo | 2 | 1 |
+| 16 | Shaft | laser off + lift + mid-air step | 3 | 2 |
+| 17 | Rush Hour | walk against a belt to a timed door | 1 | 1 |
+| 18 | Final Calibration | door, ledge, laser, wall | 5 | 4 |
+
+Every level is checked by `npm run solve`: a scripted solver finishes it, its exact inputs are saved to `scripts/solutions.json`, and a replay check confirms the recording earns all 3 gears.
+
 ## Controls
 - Move: A/D or ←/→. Jump: Space, W or ↑ (variable height, coyote time, jump buffer).
 - R commit take · Z undo take · Enter restart · Esc pause/menu · M mute music.
-- Mouse: click menus, level select and pause buttons.
+- Mouse: click menus, level select, pause and settings.
+- Settings: volume, music volume, screen shake (off/low/full), reduced flashing.
 
 ## Art direction
 - Palette: night navy `#0a0f1e` / steel `#1b2440` / cyan light `#4ff3ff` / amber echo `#ffb547` / hazard magenta `#ff3d7f` / dock green `#7dff9b`.

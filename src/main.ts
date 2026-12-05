@@ -628,14 +628,14 @@ function midLayer(s: Sim, W: number, H: number) {
     const l1 = T * (3.2 + r(i + 5)), l2 = T * (2.4 + r(i + 9));
     const ex = bx + Math.cos(a1) * l1, ey = by + Math.sin(a1) * l1;
     const hx = ex + Math.cos(a1 + a2) * l2, hy = ey + Math.sin(a1 + a2) * l2;
-    ctx.strokeStyle = 'rgba(28,40,78,0.75)'; ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(28,40,78,0.5)'; ctx.lineCap = 'round';
     ctx.lineWidth = 16; ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(ex, ey); ctx.stroke();
     ctx.lineWidth = 11; ctx.beginPath(); ctx.moveTo(ex, ey); ctx.lineTo(hx, hy); ctx.stroke();
-    ctx.fillStyle = 'rgba(36,50,94,0.9)';
+    ctx.fillStyle = 'rgba(36,50,94,0.6)';
     ctx.beginPath(); ctx.arc(bx, by, 13, 0, Math.PI * 2); ctx.fill();
     ctx.beginPath(); ctx.arc(ex, ey, 9, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = 'rgba(79,243,255,0.25)'; ctx.beginPath(); ctx.arc(hx, hy, 3, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = 'rgba(28,40,78,0.8)'; ctx.fillRect(bx - 20, by + 8, 40, 14);
+    ctx.fillStyle = 'rgba(28,40,78,0.55)'; ctx.fillRect(bx - 20, by + 8, 40, 14);
   }
   ctx.restore();
   // dust motes drifting through the lamp light
