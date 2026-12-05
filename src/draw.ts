@@ -96,12 +96,13 @@ export function drawBot(ctx: CanvasRenderingContext2D, cx: number, by: number, f
 }
 
 /** Pre-render the static tile layer for a level at the given pixel scale. */
-export function renderTiles(sim: Sim, scale: number, label = ''): HTMLCanvasElement {
+export function renderTiles(sim: Sim, scale: number, label = '', layer: 'back' | 'front' = 'back'): HTMLCanvasElement {
   const cv = document.createElement('canvas');
   cv.width = Math.ceil(sim.cols * T * scale); cv.height = Math.ceil(sim.rows * T * scale);
   const ctx = cv.getContext('2d')!;
   ctx.scale(scale, scale);
   const W = sim.cols * T, H = sim.rows * T;
+  if (layer === 'front') { drawFront(ctx, sim); return cv; }
   // back wall
   const bg = ctx.createLinearGradient(0, 0, 0, H);
   bg.addColorStop(0, '#0e1630'); bg.addColorStop(1, '#0a1022');
@@ -142,7 +143,18 @@ export function renderTiles(sim: Sim, scale: number, label = ''): HTMLCanvasElem
     ctx.fillStyle = '#2c3a63'; rr(ctx, x - 10, T, 20, 5, 2); ctx.fill();
     ctx.fillStyle = 'rgba(200,245,255,0.8)'; ctx.fillRect(x - 6, T + 4, 12, 1.5);
   }
-  const solid = (tx: number, ty: number) => sim.tileAt(tx, ty) === '#';
+  // lift rails
+  for (const l of sim.lifts) {
+    const x0 = l.x0 + l.w / 2, x1 = l.x1 + l.w / 2;
+    ctx.strokeStyle = 'rgba(95,216,255,0.10)'; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(x0 - l.w / 2 + 4, l.y0 + 6); ctx.lineTo(x1 - l.w / 2 + 4, l.y1 - 20); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x0 + l.w / 2 - 4, l.y0 + 6); ctx.lineTo(x1 + l.w / 2 - 4, l.y1 - 20); ctx.stroke();
+    ctx.fillStyle = '#2c3a63'; rr(ctx, x1 - 14, l.y1 - 26, 28, 8, 3); ctx.fill();
+  }
+  return cv;
+}
+function drawFront(ctx: CanvasRenderingContext2D, sim: Sim) {
+  const solid = (tx: number, ty: number) => '#<>'.includes(sim.tileAt(tx, ty));
   for (let ty = 0; ty < sim.rows; ty++) for (let tx = 0; tx < sim.cols; tx++) {
     const c = sim.grid[ty][tx], x = tx * T, y = ty * T;
     if (c === '#') {
@@ -163,6 +175,20 @@ export function renderTiles(sim: Sim, scale: number, label = ''): HTMLCanvasElem
       if (lf) { ctx.fillStyle = 'rgba(95,216,255,0.25)'; ctx.fillRect(x, y, 1.5, T); }
       if (rt) { ctx.fillStyle = 'rgba(0,0,0,0.4)'; ctx.fillRect(x + T - 2, y, 2, T); }
       if (dn) { ctx.fillStyle = 'rgba(0,0,0,0.45)'; ctx.fillRect(x, y + T - 3, T, 3); }
+    } else if (c === '<' || c === '>') {
+      ctx.fillStyle = '#151c33'; ctx.fillRect(x, y, T, T);
+      ctx.fillStyle = '#232c4d'; ctx.fillRect(x, y + 6, T, T - 6);
+      ctx.fillStyle = '#3a4878';
+      for (const rx of [8, 24]) { ctx.beginPath(); ctx.arc(x + rx, y + 16, 5, 0, Math.PI * 2); ctx.fill(); }
+      ctx.fillStyle = '#10162a'; for (const rx of [8, 24]) { ctx.beginPath(); ctx.arc(x + rx, y + 16, 1.6, 0, Math.PI * 2); ctx.fill(); }
+      ctx.fillStyle = 'rgba(0,0,0,0.4)'; ctx.fillRect(x, y + T - 3, T, 3);
+    } else if (c === 'A' || c === 'B') {
+      // door housing rails (shutter itself is animated in main)
+      const col = c === 'A' ? C.ch[0] : C.ch[1];
+      ctx.fillStyle = '#2c3a63'; ctx.fillRect(x + 1, y, 4, T); ctx.fillRect(x + T - 5, y, 4, T);
+      ctx.fillStyle = col; ctx.globalAlpha = 0.5; ctx.fillRect(x + 2, y, 1, T); ctx.fillRect(x + T - 3, y, 1, T); ctx.globalAlpha = 1;
+      if (sim.tileAt(tx, ty - 1) === '#') { ctx.fillStyle = '#3a4878'; rr(ctx, x - 2, y, T + 4, 7, 2); ctx.fill(); ctx.fillStyle = col; ctx.fillRect(x + 6, y + 5, T - 12, 1.5); }
+      if (sim.tileAt(tx, ty + 1) === '#') { ctx.fillStyle = '#3a4878'; ctx.fillRect(x - 2, y + T - 3, T + 4, 3); }
     } else if (c === '^') {
       ctx.fillStyle = '#2a1830'; ctx.fillRect(x, y + T - 5, T, 5);
       for (let i = 0; i < 4; i++) {
@@ -181,7 +207,6 @@ export function renderTiles(sim: Sim, scale: number, label = ''): HTMLCanvasElem
       ctx.strokeStyle = 'rgba(79,243,255,0.25)'; ctx.setLineDash([3, 3]); ctx.strokeRect(x + 2.5, y + 2.5, T - 5, T - 6); ctx.setLineDash([]);
     }
   }
-  return cv;
 }
 
 function mulberry(a: number) {

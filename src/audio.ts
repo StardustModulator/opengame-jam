@@ -1,3 +1,4 @@
+import { settings } from './settings';
 // All sound is synthesised at runtime with WebAudio — no audio files.
 let ctx: AudioContext | null = null;
 let master: GainNode, sfxBus: GainNode, musicBus: GainNode;
@@ -10,11 +11,11 @@ export function initAudio() {
   const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
   if (!AC) return;
   ctx = new AC();
-  master = ctx.createGain(); master.gain.value = 0.8;
+  master = ctx.createGain(); master.gain.value = settings.volume;
   const comp = ctx.createDynamicsCompressor();
   master.connect(comp); comp.connect(ctx.destination);
   sfxBus = ctx.createGain(); sfxBus.gain.value = 0.55; sfxBus.connect(master);
-  musicBus = ctx.createGain(); musicBus.gain.value = musicOn ? 0.16 : 0; musicBus.connect(master);
+  musicBus = ctx.createGain(); musicBus.gain.value = musicOn ? 0.26 * settings.music : 0; musicBus.connect(master);
   noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 0.6, ctx.sampleRate);
   const d = noiseBuf.getChannelData(0);
   for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
@@ -24,7 +25,7 @@ export function initAudio() {
 
 export function toggleMusic() {
   musicOn = !musicOn;
-  if (ctx) musicBus.gain.setTargetAtTime(musicOn ? 0.16 : 0, ctx.currentTime, 0.1);
+  applyVolumes();
   return musicOn;
 }
 export const isMusicOn = () => musicOn;
@@ -105,3 +106,14 @@ function hat(delay: number) {
   s.connect(f); f.connect(g); g.connect(musicBus); s.start(t); s.stop(t + 0.07);
 }
 export function stopMusicTimer() { if (musicTimer) clearInterval(musicTimer); }
+
+let hostMuted = false;
+export function setHostMuted(m: boolean) { hostMuted = m; applyVolumes(); }
+export function applyVolumes() {
+  if (!ctx) return;
+  master.gain.setTargetAtTime(hostMuted ? 0 : settings.volume, ctx.currentTime, 0.05);
+  musicBus.gain.setTargetAtTime(musicOn ? 0.26 * settings.music : 0, ctx.currentTime, 0.1);
+}
+export function sfxTimerTick() { tone(1200, 0.04, 'square', 0.05); }
+export function sfxButton() { tone(700, 0.06, 'square', 0.1); tone(1050, 0.12, 'triangle', 0.1, undefined, 0.06); }
+export function sfxShatter() { noise(0.6, 0.35, 2500, 0.7, 0.05, 'highpass'); [880, 660, 440].forEach((f, i) => tone(f, 0.12, 'square', 0.05, f * 0.7, 0.05 + i * 0.05)); }

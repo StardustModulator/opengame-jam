@@ -76,8 +76,18 @@ function exec(s: Sim, ph: Ph, resolved: Map<Ph, Ph[]>, ctx: { plan: Ph[]; takeSt
   }
 }
 
+type Op = [number, number, number, number] | 'c';
+export const solutions: Record<string, Op[]> = {};
 function run(i: number, plan: Ph[]) {
   const s = new Sim(LEVELS[i]);
+  // record the exact inputs of the successful path (restarts rewind the log to the last commit)
+  const log: Op[] = []; let mark = 0;
+  const st = s.step.bind(s), rs = s.restart.bind(s), cm = s.commitTake.bind(s);
+  s.step = (inp) => { log.push([+inp.left, +inp.right, +inp.jumpPressed, +inp.jumpHeld]); st(inp); };
+  let committing = false;
+  s.restart = (c = true) => { if (!committing) log.length = mark; rs(c); };
+  s.commitTake = () => { committing = true; const ok = cm(); committing = false; if (ok) { log.push('c'); mark = log.length; } return ok; };
+  solutions[LEVELS[i].name] = log;
   const resolved = new Map<Ph, Ph[]>();
   const ctx = { plan, takeStart: 0, idx: 0 };
   for (ctx.idx = 0; ctx.idx < plan.length && s.status !== 'won'; ctx.idx++) exec(s, plan[ctx.idx], resolved, ctx);
@@ -121,5 +131,9 @@ for (let i = 0; i < LEVELS.length; i++) {
     console.log(`${ok ? 'PASS' : 'FAIL'} L${i + 1} ${LEVELS[i].name}: takes=${s.takes.length}/${LEVELS[i].tapes} finalRun=${(s.t / 60).toFixed(2)}s`);
     if (!ok) fails++;
   } catch (e) { console.log(`FAIL L${i + 1} ${LEVELS[i].name}: ${(e as Error).message}`); fails++; }
+}
+if (!process.env.ONLY) {
+  const { writeFileSync } = await import('node:fs');
+  writeFileSync(new URL('./solutions.json', import.meta.url), JSON.stringify(solutions));
 }
 process.exit(fails ? 1 : 0);
