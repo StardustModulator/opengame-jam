@@ -10,7 +10,8 @@ type Ph =
   | { commit: true }
   | { hop: number; rel?: number; hold?: number }            // jump with dir, holding dir for `rel` ticks
   | { mount: 'echo' | 'tile'; minY?: number; maxX?: number; dir?: number } // brute-force a hop landing on an echo / a higher tile
-  | { airCommit: (s: Sim) => boolean; dir: number; rel?: number };       // jump and commit mid-air when cond is true
+  | { airCommit: (s: Sim) => boolean; dir: number; rel?: number }
+  | { until: (s: Sim) => boolean; max?: number };       // jump and commit mid-air when cond is true
 
 const cx = (col: number) => col * T + (T - 22) / 2;
 
@@ -24,9 +25,12 @@ function exec(s: Sim, ph: Ph, resolved: Map<Ph, Ph[]>, ctx: { plan: Ph[]; takeSt
   if (s.status === 'won') return;
   if ('to' in ph) {
     let n = 0;
-    while (Math.abs(s.p.x - ph.to) > 6 || Math.abs(s.p.vx) > 0.3 || !s.p.onGround) {
+    while (true) {
+      const onBelt = s.p.onGround && ['<', '>'].includes(s.tileAt(Math.floor((s.p.x + 11) / T), Math.floor((s.p.y + 29) / T)));
+      if (Math.abs(s.p.x - ph.to) <= 6 && s.p.onGround && (onBelt || Math.abs(s.p.vx) < 0.3)) break;
       const dir = Math.sign(ph.to - s.p.x);
-      const close = Math.abs(ph.to - s.p.x) < 9;
+      const fy = Math.floor((s.p.y + 29) / T); const belt = s.p.onGround && ['<', '>'].includes(s.tileAt(Math.floor((s.p.x + 11) / T), fy));
+      const close = Math.abs(ph.to - s.p.x) < (belt ? 2 : 9);
       const blocked = !!ph.jumpWalls && s.p.onGround && s.solidAt(Math.floor((s.p.x + (dir > 0 ? 26 : -4)) / T), Math.floor((s.p.y + 20) / T));
       const spike = !!ph.jumpWalls && s.p.onGround && s.tileAt(Math.floor((s.p.x + 11 + dir * 30) / T), Math.floor((s.p.y + 20) / T)) === '^';
       step(dir < 0 && !close, dir > 0 && !close, blocked || spike, blocked || spike || !s.p.onGround);
@@ -34,6 +38,7 @@ function exec(s: Sim, ph: Ph, resolved: Map<Ph, Ph[]>, ctx: { plan: Ph[]; takeSt
       if (++n > 2000) throw new Error(`stuck walking to ${ph.to} at x=${s.p.x.toFixed(0)}`);
     }
   } else if ('wait' in ph) { for (let k = 0; k < ph.wait; k++) step(false, false, false, false); }
+  else if ('until' in ph) { let n = 0; while (!ph.until(s)) { step(false, false, false, false); if (++n > (ph.max ?? 3000)) throw new Error('until timed out'); } }
   else if ('waitFrozen' in ph) { let n = 0; while (s.takes.some((_, k) => !s.echoPos(k).frozen)) { step(false, false, false, false); if (++n > 5000) throw new Error('never froze'); } }
   else if ('commit' in ph) { if (!s.commitTake()) throw new Error('commit refused'); ctx.takeStart = ctx.idx + 1; }
   else if ('hop' in ph) {
@@ -82,25 +87,36 @@ function run(i: number, plan: Ph[]) {
 }
 
 const F = { waitFrozen: true } as const;
-const plans: Ph[][] = [
-  [{ to: cx(27), jumpWalls: true }],
-  [{ to: cx(5) }, { commit: true }, { to: cx(27) }],
-  [{ to: cx(13) }, { commit: true }, F, { to: cx(11) }, { mount: 'echo' }, { mount: 'tile' }, { to: cx(26) }],
-  [{ to: cx(14) }, { commit: true }, F, { to: cx(12) }, { mount: 'echo' }, { commit: true }, F, { to: cx(12) }, { mount: 'echo' }, { mount: 'tile' }, { to: cx(27) }],
-  [{ to: cx(4) }, { commit: true }, { to: cx(13), jumpWalls: true }, { commit: true }, { to: cx(26), jumpWalls: true }],
-  [{ to: cx(8) }, { airCommit: (s) => s.p.vy > 0 && s.p.y > 340, dir: 1 }, F, { to: cx(7) }, { mount: 'echo', dir: 1 }, { hop: 1 }, { to: cx(22) }],
-  [{ to: cx(3) }, { commit: true }, F, { mount: 'echo', dir: 1 }, { mount: 'tile', dir: 1 }, { to: cx(5) }, { commit: true }, F, { mount: 'echo', dir: 1 }, { mount: 'tile', dir: 1 }, { to: cx(26), jumpWalls: true }],
-  [{ to: cx(18) }, { airCommit: (s) => s.p.vy < 0 && s.p.y + 28 < 15 * T - 52, dir: 0 }, F, { to: cx(16) }, { mount: 'echo', dir: 1 },
+const plans: Record<string, Ph[]> = {
+  'BOOT SEQUENCE': [{ to: cx(27), jumpWalls: true }],
+  'HOLD': [{ to: cx(5) }, { commit: true }, { to: cx(27) }],
+  'STEP': [{ to: cx(13) }, { commit: true }, F, { to: cx(11) }, { mount: 'echo' }, { mount: 'tile' }, { to: cx(26) }],
+  'STACK': [{ to: cx(14) }, { commit: true }, F, { to: cx(12) }, { mount: 'echo' }, { commit: true }, F, { to: cx(12) }, { mount: 'echo' }, { mount: 'tile' }, { to: cx(27) }],
+  'RELAY': [{ to: cx(4) }, { commit: true }, { to: cx(13), jumpWalls: true }, { commit: true }, { to: cx(26), jumpWalls: true }],
+  'FREEZE FRAME': [{ to: cx(8) }, { airCommit: (s) => s.p.vy > 0 && s.p.y > 340, dir: 1 }, F, { to: cx(7) }, { mount: 'echo', dir: 1 }, { hop: 1 }, { to: cx(22) }],
+  'LASER LEDGE': [{ to: cx(3) }, { commit: true }, F, { mount: 'echo', dir: 1 }, { mount: 'tile', dir: 1 }, { to: cx(5) }, { commit: true }, F, { mount: 'echo', dir: 1 }, { mount: 'tile', dir: 1 }, { to: cx(26), jumpWalls: true }],
+  'TOWER': [{ to: cx(18) }, { airCommit: (s) => s.p.vy < 0 && s.p.y + 28 < 15 * T - 52, dir: 0 }, F, { to: cx(16) }, { mount: 'echo', dir: 1 },
    { airCommit: (s) => s.p.vy < 0 && s.p.y + 28 < 15 * T - 52 - 28 - 52, dir: 0 }, F, { to: cx(16) }, { mount: 'echo', dir: 1 }, { mount: 'echo', dir: 1 }, { mount: 'tile', dir: 1 }, { to: cx(24) }],
-  [{ to: cx(3) }, { commit: true }, { to: cx(11) }, { airCommit: (s) => s.p.vy > 0 && s.p.y + 28 > 15 * T - 34, dir: 1 }, F, { to: cx(10) }, { mount: 'echo', dir: 1 }, { hop: 1 }, { to: cx(25) }],
-  [{ to: cx(4) }, { commit: true }, { to: cx(9) }, { commit: true }, F, { to: cx(8) }, { mount: 'echo', dir: 1 }, { mount: 'tile', dir: 1 }, { to: cx(11) }, { commit: true },
+  'OPEN LOOP': [{ to: cx(3) }, { commit: true }, { to: cx(11) }, { airCommit: (s) => s.p.vy > 0 && s.p.y + 28 > 15 * T - 34, dir: 1 }, F, { to: cx(10) }, { mount: 'echo', dir: 1 }, { hop: 1 }, { to: cx(25) }],
+  'FINAL CALIBRATION': [{ to: cx(4) }, { commit: true }, { to: cx(9) }, { commit: true }, F, { to: cx(8) }, { mount: 'echo', dir: 1 }, { mount: 'tile', dir: 1 }, { to: cx(11) }, { commit: true },
    F, { to: cx(21), jumpWalls: true }, { airCommit: (s) => s.p.vy < 0 && s.p.y + 28 < 15 * T - 50, dir: 0 }, F, { to: cx(8) }, { mount: 'echo', dir: 1 }, { mount: 'tile', dir: 1 }, { to: cx(19), jumpWalls: true }, { mount: 'echo', dir: 1 }, { mount: 'tile', dir: 1 }, { to: cx(26) }],
-];
+  'BELT DRIVE': [{ to: cx(9), jumpWalls: true }, { commit: true }, { to: cx(27), jumpWalls: true }],
+  'POWER LIFT': [{ wait: 150 }, { to: cx(10) }, { commit: true }, { to: cx(17) }, { mount: 'tile', dir: 1 }, { until: (s) => s.lifts[0].u >= 0.999 }, { hop: 1, rel: 30 }, { to: cx(26) }],
+  'ONE-SHOT': [{ wait: 200 }, { to: cx(2) }, { commit: true }, { to: cx(24) }, { until: (s) => s.channels[0] }, { to: cx(27) }],
+  'PIGGYBACK': [{ to: cx(17) }, { until: (s) => s.lifts[0].u < 0.02 }, { mount: 'tile', dir: 1 }, { until: (s) => s.lifts[0].u > 0.99 }, { commit: true }, { to: cx(17) }, { until: (s) => s.t > 200 && s.lifts[0].u < 0.02 }, { mount: 'tile', dir: 1 }, { until: (s) => s.lifts[0].u > 0.97 }, { mount: 'echo' }, { mount: 'tile', dir: 1 }, { to: cx(26) }],
+  'BELTWAY': [{ to: cx(14), jumpWalls: true }, { commit: true }, { to: cx(16), jumpWalls: true }, { commit: true }, F, { to: cx(14), jumpWalls: true }, { mount: 'echo', dir: 1 }, { mount: 'tile', dir: 1 }, F, { to: cx(27), jumpWalls: true }],
+  'DOUBLE TAP': [{ to: cx(2) }, { commit: true }, { to: cx(19) }, { until: (s) => s.channels[0] && s.channels[1] }, { to: cx(27) }],
+  'SHAFT': [{ to: cx(3) }, { commit: true }, { to: cx(17) }, { until: (s) => s.lifts[0].u < 0.02 }, { mount: 'tile', dir: 1 }, { until: (s) => s.lifts[0].u > 0.985 }, { airCommit: (s) => s.p.vy < 0 && s.p.y + 28 < 10 * T - 48, dir: 0 }, { to: cx(17) }, { until: (s) => s.t > 300 && s.lifts[0].u < 0.02 }, { mount: 'tile', dir: 1 }, { until: (s) => s.lifts[0].u > 0.97 }, { mount: 'echo' }, { mount: 'tile', dir: 1 }, { to: cx(26) }],
+  'RUSH HOUR': [{ wait: 240 }, { to: cx(3) }, { commit: true }, { to: cx(21), jumpWalls: true }, { until: (s) => s.channels[0] }, { to: cx(27) }],
+};
 
 let fails = 0;
+const only = process.env.ONLY;
 for (let i = 0; i < LEVELS.length; i++) {
+  if (only && !only.split(",").includes(LEVELS[i].name)) continue;
   try {
-    const s = run(i, plans[i]);
+    if (!plans[LEVELS[i].name]) throw new Error('no plan');
+    const s = run(i, plans[LEVELS[i].name]);
     const ok = s.status === 'won';
     console.log(`${ok ? 'PASS' : 'FAIL'} L${i + 1} ${LEVELS[i].name}: takes=${s.takes.length}/${LEVELS[i].tapes} finalRun=${(s.t / 60).toFixed(2)}s`);
     if (!ok) fails++;
