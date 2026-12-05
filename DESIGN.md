@@ -1,0 +1,50 @@
+# TEACH MODE — design
+
+> *Record a run. It becomes your teammate.*
+
+## Genre choice: Platformer
+- **Least crowded track** (≈4% of entries vs 17–18% for Puzzle & casual) → genre prizes ($2.5K/$1.5K/$1K) have the best odds; a thin field also makes a polished entry stand out for the overall prizes.
+- Platformers are instantly understandable (arrows + jump), which wins the "first minute" Fun criterion.
+- Our twist adds the puzzle depth judges score under Depth, without leaving the platformer track.
+- No theme is required, so we pick a robotics flavour that fits Shiva's brand.
+
+## Concept (two sentences)
+You are SERVO, a tiny factory robot in **teach mode**: every run you record can be committed as a "take", and from then on a holographic copy of you replays that exact motion while you play again. Your past selves hold pressure plates, become stepping stones and freeze into stacks, so every level is a small puzzle you solve by teaching yourself — just like real industrial robots learn from demonstrations.
+
+## Why it can score
+| Criterion | How we hit it |
+|---|---|
+| Creativity | Time-echo co-op with yourself, framed as real robot "teach pendant" programming (open-loop replay, demonstrations). Echoes replay *open-loop*: they do not react to the world, which is both the puzzle and the joke. |
+| Depth | Take budget per level, par time and par takes → 3 gear rating; later levels combine plates, doors, lasers, stacking and moving-echo rides. |
+| Fun | Level 1 is a 5-second run; level 2 teaches the core "aha" (record yourself on the plate) in under 30 s. Instant restart, no load. |
+| Performance | Canvas 2D, pre-rendered tile layer, no assets to download (< 100 KB JS), fixed 60 Hz sim. |
+| Visual fidelity | Cohesive "night shift factory / blueprint" look: dark navy, cyan player light, amber holographic echoes, additive glows, squash & stretch, particles, screen shake, scanlines. |
+
+## 30-second hook
+0–5 s title, SERVO blinks awake. 5–10 s level 1: run, jump, dock (satisfying charge-up chime). 10–30 s level 2: a door blocks the exit, the plate is behind you; the hint says "Stand on the plate, press R". Echo appears, holds the plate, door slides open, you walk through. Hook landed.
+
+## Core rules
+- Fixed timestep 60 Hz. Each attempt starts at t = 0 at the spawn pad.
+- **R — commit take**: the current attempt's trajectory (position per tick) is stored as an echo; everyone restarts at t = 0; echoes replay in sync. When an echo's recording ends it powers down and **freezes** where it stopped, becoming a solid block.
+- Echoes are solid from above (you can stand on and ride them), press plates, and are immune to hazards (they are recordings).
+- **Z — undo last take** (refunds a tape). **Enter — restart attempt**. Death (spikes, lasers, falling) restarts the attempt; takes stay.
+- Plates (lowercase channel) open matching doors and switch off matching lasers while anything stands on them.
+- Each level has a tape budget (max takes), a par time and par takes. Gears: 1 for docking, 1 for ≤ par takes, 1 for ≤ par time.
+
+## Controls
+- Move: A/D or ←/→. Jump: Space, W or ↑ (variable height, coyote time, jump buffer).
+- R commit take · Z undo take · Enter restart · Esc pause/menu · M mute music.
+- Mouse: click menus, level select and pause buttons.
+
+## Art direction
+- Palette: night navy `#0a0f1e` / steel `#1b2440` / cyan light `#4ff3ff` / amber echo `#ffb547` / hazard magenta `#ff3d7f` / dock green `#7dff9b`.
+- Procedural vector drawing only (no image files). Blueprint grid + parallax gear silhouettes behind, metal panels with bevels and bolts in front.
+- SERVO: rounded body, one big eye that looks where it moves, antenna that wobbles, stubby legs that cycle.
+
+## Sound
+- All WebAudio synthesis at runtime: jump blip, land thud, record "tape click + rising chirp", door servo whirr, laser hum, death crunch, dock chime arpeggio; a procedural minor-key synth loop for music.
+
+## Scope plan
+- v0.1 (this run): engine, 10 levels, title, level select, save, sound, juice, smoke test.
+- v0.2: 16–20 levels, moving platforms/lifts, level intro cards, par polish, `og:ready` signal, settings.
+- v0.3: playtest balancing, final art pass, trailer capture, submission.

@@ -1,0 +1,22 @@
+# Assets and licences
+
+TEACH MODE ships **no image, audio, font or model files**. Everything is drawn or synthesised at runtime by code written for this game during the jam (repo started 5 Dec 2026).
+
+| Asset | What it is | Source | Licence |
+|---|---|---|---|
+| Robot (SERVO), echoes | Canvas 2D vector drawing in `src/draw.ts` (`drawBot`) | Original code | Owned by Shiva Karri (all rights reserved unless he picks a licence) |
+| Tiles, spikes, doors, plates, lasers, dock | Canvas 2D drawing in `src/draw.ts` / `src/main.ts` | Original code | Same |
+| Background grid and gears | Procedural drawing (`gear()` in `src/draw.ts`) | Original code | Same |
+| Sound effects | WebAudio oscillators + generated white noise in `src/audio.ts` | Original code | Same |
+| Music | Procedural A-minor sequence in `src/audio.ts` (bass, arpeggio, hats) | Original code | Same |
+| Fonts | The player's own system fonts (`system-ui`, `ui-monospace`, Menlo, Consolas…), nothing bundled | OS | n/a (not distributed) |
+| Level designs | `src/levels.ts` (10 levels) | Original | Same |
+
+Build tooling (not shipped in the game, or shipped only as compiled code):
+| Tool | Licence |
+|---|---|
+| Vite | MIT |
+| TypeScript | Apache-2.0 |
+| Playwright (tests only) | Apache-2.0 |
+
+AI tools: the code was written with AI coding assistance (see SUBMISSION.md for the disclosure). No AI-generated images, audio or 3D models are used.
