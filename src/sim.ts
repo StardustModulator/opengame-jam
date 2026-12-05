@@ -11,7 +11,8 @@ const COYOTE = 6, BUFFER = 7;
 
 export interface Input { left: boolean; right: boolean; jumpHeld: boolean; jumpPressed: boolean; }
 export interface Rect { x: number; y: number; w: number; h: number; }
-export interface Plate extends Rect { ch: number; pressed: boolean; tx: number; ty: number; }
+export interface Plate extends Rect { ch: number; pressed: boolean; tx: number; ty: number; timer: boolean; }
+export interface Lift { x: number; y: number; w: number; h: number; px: number; py: number; x0: number; y0: number; x1: number; y1: number; u: number; ch: number; period: number; speed: number; }
 export interface Door { tx: number; ty: number; ch: number; open: number; solid: boolean; }
 export interface Laser { tx: number; ty: number; ch: number; on: boolean; vertical: boolean; }
 export interface Take { xs: Float32Array; ys: Float32Array; len: number; }
@@ -21,6 +22,7 @@ export type SimEvent =
   | { k: 'land'; x: number; y: number; v: number }
   | { k: 'die'; x: number; y: number; cause: 'spike' | 'laser' | 'fall' }
   | { k: 'plate'; on: boolean; x: number; y: number }
+  | { k: 'timer'; ch: number; x: number; y: number }
   | { k: 'door'; open: boolean; ch: number }
   | { k: 'freeze'; x: number; y: number }
   | { k: 'win'; x: number; y: number };
@@ -29,7 +31,7 @@ const overlap = (a: Rect, b: Rect) => a.x < b.x + b.w && a.x + a.w > b.x && a.y 
 
 export class Player {
   x = 0; y = 0; vx = 0; vy = 0; facing = 1;
-  onGround = false; groundEcho = -1; coyote = 0; buffer = 0;
+  onGround = false; groundEcho = -1; groundLift = -1; coyote = 0; buffer = 0;
   squash = 0; // + = stretched tall, - = squashed
   walk = 0;
 }
@@ -44,7 +46,9 @@ export class Sim {
   doors: Door[] = [];
   lasers: Laser[] = [];
   spikes: Rect[] = [];
+  lifts: Lift[] = [];
   channels = [false, false];
+  timers = [0, 0];
   takes: Take[] = [];
   recX: number[] = []; recY: number[] = [];
   p = new Player();
@@ -65,7 +69,8 @@ export class Sim {
       if (c === 'S') this.spawn = { x: x + (T - BW) / 2, y: y + T - BH };
       else if (c === 'E') this.exit = { x: x - 4, y: y + 4, w: T + 8, h: T - 4 };
       else if (c === '^') this.spikes.push({ x: x + 3, y: y + T * 0.55, w: T - 6, h: T * 0.45 });
-      else if (c === 'a' || c === 'b') this.plates.push({ x: x + 3, y: y + T - 7, w: T - 6, h: 7, ch: c === 'a' ? 0 : 1, pressed: false, tx, ty });
+      else if (c === 'a' || c === 'b') this.plates.push({ x: x + 3, y: y + T - 7, w: T - 6, h: 7, ch: c === 'a' ? 0 : 1, pressed: false, tx, ty, timer: false });
+      else if (c === 'c' || c === 'd') this.plates.push({ x: x + 6, y: y + T - 7, w: T - 12, h: 7, ch: c === 'c' ? 0 : 1, pressed: false, tx, ty, timer: true });
       else if (c === 'A' || c === 'B') this.doors.push({ tx, ty, ch: c === 'A' ? 0 : 1, open: 0, solid: true });
       else if (c === 'X' || c === 'Y') {
         const ch = c === 'X' ? 0 : 1;
@@ -73,15 +78,32 @@ export class Sim {
         this.lasers.push({ tx, ty, ch, on: true, vertical });
       }
     }
+    for (const L of def.lifts ?? []) {
+      const w = (L.w ?? 2) * T, x0 = L.x * T, y0 = L.y * T, x1 = (L.toX ?? L.x) * T, y1 = L.toY * T;
+      this.lifts.push({ x: x0, y: y0, w, h: 10, px: x0, py: y0, x0, y0, x1, y1, u: 0, ch: L.ch ?? -1, period: L.period ?? 240, speed: L.speed ?? 1.2 });
+    }
     this.restart(false);
+  }
+
+  private moveLifts() {
+    for (const l of this.lifts) {
+      l.px = l.x; l.py = l.y;
+      if (l.ch >= 0) {
+        const dist = Math.hypot(l.x1 - l.x0, l.y1 - l.y0) || 1;
+        l.u = Math.max(0, Math.min(1, l.u + (this.channels[l.ch] ? 1 : -1) * l.speed / dist));
+      } else l.u = 0.5 - 0.5 * Math.cos((this.t / l.period) * Math.PI * 2);
+      l.x = l.x0 + (l.x1 - l.x0) * l.u; l.y = l.y0 + (l.y1 - l.y0) * l.u;
+    }
   }
 
   /** Start a fresh attempt from t = 0 (echoes rewind too). */
   restart(countAttempt = true) {
     const p = this.p;
     p.x = this.spawn.x; p.y = this.spawn.y; p.vx = 0; p.vy = 0; p.facing = 1;
-    p.onGround = true; p.groundEcho = -1; p.coyote = 0; p.buffer = 0; p.squash = 0;
-    this.t = 0; this.status = 'play'; this.deadTimer = 0;
+    p.onGround = true; p.groundEcho = -1; p.groundLift = -1; p.coyote = 0; p.buffer = 0; p.squash = 0;
+    this.t = 0; this.timers = [0, 0];
+    for (const l of this.lifts) { l.u = 0; l.x = l.px = l.x0; l.y = l.py = l.y0; }
+    for (const pl of this.plates) pl.pressed = false; this.status = 'play'; this.deadTimer = 0;
     this.recX = [p.x]; this.recY = [p.y];
     if (countAttempt) this.attempts++;
     this.updateChannels(true);
@@ -120,7 +142,7 @@ export class Sim {
 
   solidAt(tx: number, ty: number): boolean {
     const c = this.tileAt(tx, ty);
-    if (c === '#') return true;
+    if (c === '#' || c === '>' || c === '<') return true;
     if (c === 'A' || c === 'B') {
       const d = this.doors.find((d) => d.tx === tx && d.ty === ty);
       return !!d && d.solid;
@@ -142,9 +164,13 @@ export class Sim {
       const zone = { x: pl.x, y: pl.y - 3, w: pl.w, h: pl.h + 3 };
       const pressed = bodies.some((b) => overlap(b, zone));
       if (pressed !== pl.pressed && !silent) this.events.push({ k: 'plate', on: pressed, x: pl.x + pl.w / 2, y: pl.y });
+      if (pl.timer) {
+        // one-shot button: a fresh press starts the channel timer
+        if (pressed && !pl.pressed && !silent) { this.timers[pl.ch] = this.def.timer ?? 150; this.events.push({ k: 'timer', ch: pl.ch, x: pl.x + pl.w / 2, y: pl.y }); }
+      } else if (pressed) ch[pl.ch] = true;
       pl.pressed = pressed;
-      if (pressed) ch[pl.ch] = true;
     }
+    for (let c = 0; c < 2; c++) if (this.timers[c] > 0) ch[c] = true;
     for (let c = 0; c < 2; c++) {
       if (ch[c] !== this.channels[c] && !silent && this.doors.some((d) => d.ch === c)) this.events.push({ k: 'door', open: ch[c], ch: c });
     }
@@ -172,10 +198,24 @@ export class Sim {
 
     const p = this.p;
     this.t++;
-    // ride the echo we stand on
+    for (let c = 0; c < 2; c++) if (this.timers[c] > 0) this.timers[c]--;
+    this.moveLifts();
+    // ride the echo or lift we stand on
     if (p.groundEcho >= 0 && p.groundEcho < this.takes.length) {
       const a = this.echoPos(p.groundEcho, this.t - 1), b = this.echoPos(p.groundEcho, this.t);
       p.x += b.x - a.x; p.y += b.y - a.y;
+    } else if (p.groundLift >= 0) {
+      const l = this.lifts[p.groundLift];
+      p.x += l.x - l.px; p.y = l.y - BH;
+    } else if (p.onGround) {
+      // conveyor belts under the feet
+      const fy = Math.floor((p.y + BH + 1) / T);
+      let push = 0;
+      for (const fx of [Math.floor((p.x + 2) / T), Math.floor((p.x + BW - 2) / T)]) {
+        const c = this.tileAt(fx, fy);
+        if (c === '>') push = 1.5; else if (c === '<') push = -1.5;
+      }
+      if (push) { p.x += push; this.collideX(push); }
     }
     this.updateChannels();
 
@@ -190,7 +230,7 @@ export class Sim {
     if (inp.jumpPressed) p.buffer = BUFFER; else if (p.buffer > 0) p.buffer--;
     if (p.onGround) p.coyote = COYOTE; else if (p.coyote > 0) p.coyote--;
     if (p.buffer > 0 && p.coyote > 0) {
-      p.vy = -JUMP_V; p.buffer = 0; p.coyote = 0; p.onGround = false; p.groundEcho = -1;
+      p.vy = -JUMP_V; p.buffer = 0; p.coyote = 0; p.onGround = false; p.groundEcho = -1; p.groundLift = -1;
       p.squash = 0.35;
       this.events.push({ k: 'jump', x: p.x + BW / 2, y: p.y + BH });
     }
@@ -205,7 +245,7 @@ export class Sim {
     const fallV = p.vy;
     p.y += p.vy;
     const wasGround = p.onGround;
-    p.onGround = false; p.groundEcho = -1;
+    p.onGround = false; p.groundEcho = -1; p.groundLift = -1;
     this.collideY(prevBottom);
     if (p.onGround && !wasGround && fallV > 2) {
       p.squash = -Math.min(0.45, fallV / 22);
@@ -241,15 +281,16 @@ export class Sim {
     this.updateChannels();
   }
 
-  private collideX() {
+  private collideX(dirOverride = 0) {
     const p = this.p;
+    const vx = dirOverride || p.vx;
     const y0 = Math.floor(p.y / T), y1 = Math.floor((p.y + BH - 0.01) / T);
-    if (p.vx > 0) {
+    if (vx > 0) {
       const tx = Math.floor((p.x + BW) / T);
-      for (let ty = y0; ty <= y1; ty++) if (this.solidAt(tx, ty)) { p.x = tx * T - BW; p.vx = 0; break; }
-    } else if (p.vx < 0) {
+      for (let ty = y0; ty <= y1; ty++) if (this.solidAt(tx, ty)) { p.x = tx * T - BW; if (p.vx > 0) p.vx = 0; break; }
+    } else if (vx < 0) {
       const tx = Math.floor(p.x / T);
-      for (let ty = y0; ty <= y1; ty++) if (this.solidAt(tx, ty)) { p.x = (tx + 1) * T; p.vx = 0; break; }
+      for (let ty = y0; ty <= y1; ty++) if (this.solidAt(tx, ty)) { p.x = (tx + 1) * T; if (p.vx < 0) p.vx = 0; break; }
     }
   }
 
@@ -272,6 +313,12 @@ export class Sim {
           if (!p.onGround || e.y - BH < p.y) { p.y = e.y - BH; p.vy = 0; p.onGround = true; p.groundEcho = i; }
         }
       }
+      for (let i = 0; i < this.lifts.length; i++) {
+        const l = this.lifts[i];
+        if (p.x + BW > l.x + 1 && p.x < l.x + l.w - 1 && prevBottom <= l.y + 4 + Math.max(0, l.y - l.py) && p.y + BH >= l.y) {
+          if (!p.onGround || l.y - BH < p.y) { p.y = l.y - BH; p.vy = 0; p.onGround = true; p.groundLift = i; p.groundEcho = -1; }
+        }
+      }
     } else if (p.vy < 0) {
       const ty = Math.floor(p.y / T);
       for (let tx = x0; tx <= x1; tx++) if (this.solidAt(tx, ty)) { p.y = (ty + 1) * T; p.vy = 0; break; }
@@ -285,6 +332,10 @@ export class Sim {
       for (let i = 0; i < this.takes.length && !p.onGround; i++) {
         const e = this.echoPos(i);
         if (p.x + BW > e.x + 2 && p.x < e.x + BW - 2 && Math.abs(p.y + BH - e.y) < 0.5) { p.onGround = true; p.groundEcho = i; }
+      }
+      for (let i = 0; i < this.lifts.length && !p.onGround; i++) {
+        const l = this.lifts[i];
+        if (p.x + BW > l.x + 1 && p.x < l.x + l.w - 1 && Math.abs(p.y + BH - l.y) < 0.5) { p.onGround = true; p.groundLift = i; }
       }
     }
   }

@@ -1,5 +1,7 @@
 // Legend: # wall · . air · S spawn · E dock (exit) · ^ spikes · = one-way platform
-// a/b plates · A/B doors (open while plate a/b is pressed) · X/Y lasers (off while plate a/b is pressed)
+// a/b plates · c/d one-shot timer buttons (power channel a/b for `timer` ticks)
+// A/B doors (open while channel a/b is on) · X/Y lasers (off while channel a/b is on) · > < conveyor belts
+export interface LiftDef { x: number; y: number; w?: number; toX?: number; toY: number; period?: number; ch?: number; speed?: number; }
 export interface LevelDef {
   name: string;
   hint: string;
@@ -7,6 +9,8 @@ export interface LevelDef {
   parTakes: number;  // gear for <= this many takes
   parTime: number;   // gear for finishing the final run in <= seconds
   map: string[];
+  lifts?: LiftDef[];
+  timer?: number;
 }
 
 const open = (n: number, row = '#............................#') => Array(n).fill(row);
