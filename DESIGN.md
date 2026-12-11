@@ -37,27 +37,31 @@ You are SERVO, a tiny factory robot in **teach mode**: every run you record can 
 - **One-shot timer buttons** (`c` `d`): a fresh press powers the channel for `timer` ticks (2.5 s). A frozen echo sitting on one fires it only once, so timing the echo is the puzzle (ONE-SHOT, DOUBLE TAP, RUSH HOUR).
 - **Horizontal lasers** across a shaft (SHAFT).
 
-## Level list (18, difficulty curve)
-| # | Name | Teaches / combines | Tapes | Par takes |
-|---|---|---|---|---|
-| 1 | Boot Sequence | run, jump, dock | 0 | 0 |
-| 2 | Hold | record a take on a plate | 1 | 1 |
-| 3 | Step | frozen echo as a step | 1 | 1 |
-| 4 | Stack | stack two echoes | 2 | 2 |
-| 5 | Relay | one echo per plate, undo | 2 | 2 |
-| 6 | Belt Drive | belts move you, not echoes | 1 | 1 |
-| 7 | Freeze Frame | freeze a take in mid-air | 1 | 1 |
-| 8 | Laser Ledge | echoes ignore lasers; step + plate | 2 | 2 |
-| 9 | Power Lift | plate-powered lift, echo timing | 1 | 1 |
-| 10 | Tower | mid-air staircase | 3 | 2 |
-| 11 | One-Shot | timer button pressed by an echo | 1 | 1 |
-| 12 | Piggyback | ride an echo riding a lift | 1 | 1 |
-| 13 | Open Loop | door + mid-air bridge | 3 | 2 |
-| 14 | Beltway | belts + pit + wall + door | 2 | 2 |
-| 15 | Double Tap | two timer doors, one clever echo | 2 | 1 |
-| 16 | Shaft | laser off + lift + mid-air step | 3 | 2 |
-| 17 | Rush Hour | walk against a belt to a timed door | 1 | 1 |
-| 18 | Final Calibration | door, ledge, laser, wall | 5 | 4 |
+## Level list (20, difficulty curve)
+Order and tuning come from the automated playtest in `docs/PLAYTEST.md` (score = load + execution precision; higher is harder).
+
+| # | Name | Teaches / combines | Tapes | Par takes | Score |
+|---|---|---|---|---|---|
+| 1 | Boot Sequence | run, jump, dock | 0 | 0 | 1.2 |
+| 2 | Hold | record a take on a plate | 1 | 1 | 2.9 |
+| 3 | Step | frozen echo as a step | 1 | 1 | 2.2 |
+| 4 | Stack | stack two echoes | 2 | 2 | 4.1 |
+| 5 | Belt Drive | belts move you, not echoes | 1 | 1 | 4.4 |
+| 6 | Relay | one echo per plate, undo | 2 | 2 | 5.0 |
+| 7 | Freeze Frame | freeze a take in mid-air (falling) | 1 | 1 | 3.9 |
+| 8 | Laser Ledge | echoes ignore lasers; step + plate | 2 | 2 | 4.8 |
+| 9 | Power Lift | plate-powered lift, echo timing | 1 | 1 | 3.7 |
+| 10 | One-Shot | timer button pressed by an echo | 1 | 1 | 3.4 |
+| 11 | Double Tap | two timer doors, one clever echo | 2 | 1 | 2.9 |
+| 12 | Piggyback | ride an echo riding a lift | 1 | 1 | 4.0 |
+| 13 | Rush Hour | walk against a belt to a timed door | 1 | 1 | 4.7 |
+| 14 | Upswing | freeze a take on the way up (new in v1.0) | 2 | 1 | 5.3 |
+| 15 | Tower | mid-air staircase | 3 | 2 | 6.0 |
+| 16 | Shaft | laser off + lift + mid-air step | 3 | 2 | 6.6 |
+| 17 | Beltway | belts + pit + wall + door | 2 | 2 | 6.6 |
+| 18 | Open Loop | door + mid-air bridge | 3 | 2 | 7.2 |
+| 19 | Dry Run | door + step + laser rehearsal (new in v1.0) | 3 | 3 | 7.4 |
+| 20 | Final Calibration | door, ledge, laser, wall | 5 | 4 | 9.9 |
 
 Every level is checked by `npm run solve`: a scripted solver finishes it, its exact inputs are saved to `scripts/solutions.json`, and a replay check confirms the recording earns all 3 gears.
 
@@ -79,3 +83,4 @@ Every level is checked by `npm run solve`: a scripted solver finishes it, its ex
 - v0.1 (this run): engine, 10 levels, title, level select, save, sound, juice, smoke test.
 - v0.2: 16–20 levels, moving platforms/lifts, level intro cards, par polish, `og:ready` signal, settings.
 - v0.3: playtest balancing, final art pass, trailer capture, submission.
+- v1.0: automated playtest + difficulty tuning (docs/PLAYTEST.md), 2 bridge levels (20 total), name-keyed save.
