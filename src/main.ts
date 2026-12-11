@@ -3,6 +3,7 @@ import { Sim, T, BW, BH, type SimEvent } from './sim';
 import { C, rr, glow, gear, drawBot, renderTiles } from './draw';
 import { initAudio, sfx, toggleMusic, isMusicOn, applyVolumes, setHostMuted, sfxTimerTick, sfxButton, sfxShatter } from './audio';
 import { settings, saveSettings } from './settings';
+import { loadSave, SAVE_KEY, SAVE_KEY_V1, type Best, type Save } from './save';
 
 // ---------- canvas & sizing ----------
 const cv = document.getElementById('game') as HTMLCanvasElement;
@@ -22,11 +23,10 @@ window.addEventListener('resize', resize);
 resize();
 
 // ---------- save ----------
-interface Best { gears: number; time: number; takes: number; }
-interface Save { unlocked: number; best: Record<number, Best>; }
-let save: Save = { unlocked: 1, best: {} };
-try { const raw = localStorage.getItem('teachmode.save.v1'); if (raw) save = { ...save, ...JSON.parse(raw) }; } catch { /* storage may be blocked */ }
-const persist = () => { try { localStorage.setItem('teachmode.save.v1', JSON.stringify(save)); } catch { /* ignore */ } };
+let save: Save = { v: 2, unlocked: 1, best: {} };
+try { save = loadSave(LEVELS.map((l) => l.name), localStorage.getItem(SAVE_KEY), localStorage.getItem(SAVE_KEY_V1)); } catch { /* storage may be blocked */ }
+const persist = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch { /* ignore */ } };
+const bestOf = (i: number) => save.best[LEVELS[i].name];
 
 // ---------- input ----------
 const held = new Set<string>();
@@ -60,7 +60,7 @@ cv.addEventListener('mousedown', (e) => {
 function onKey(code: string) {
   if (code === 'KeyM') { toggleMusic(); return; }
   if (screen === 'title') {
-    if (code === 'Space' || code === 'Enter') { sfx.boot(); startLevel(Math.min(save.unlocked, LEVELS.length) - 1 >= 0 && !save.best[0] ? 0 : -1); }
+    if (code === 'Space' || code === 'Enter') { sfx.boot(); startLevel(!bestOf(0) ? 0 : -1); }
     else if (code === 'KeyL' || code === 'Tab') goSelect();
     return;
   }
@@ -68,8 +68,8 @@ function onKey(code: string) {
     const n = LEVELS.length;
     if (code === 'ArrowRight' || code === 'KeyD') selIndex = (selIndex + 1) % n;
     else if (code === 'ArrowLeft' || code === 'KeyA') selIndex = (selIndex + n - 1) % n;
-    else if (code === 'ArrowDown' || code === 'KeyS') selIndex = Math.min(n - 1, selIndex + 5);
-    else if (code === 'ArrowUp' || code === 'KeyW') selIndex = Math.max(0, selIndex - 5);
+    else if (code === 'ArrowDown' || code === 'KeyS') selIndex = Math.min(n - 1, selIndex + SELECT_COLS);
+    else if (code === 'ArrowUp' || code === 'KeyW') selIndex = Math.max(0, selIndex - SELECT_COLS);
     else if (code === 'Enter' || code === 'Space') { if (selIndex < save.unlocked) startLevel(selIndex); else sfx.deny(); return; }
     else if (code === 'Escape') { screen = 'title'; return; }
     else return;
@@ -103,6 +103,7 @@ function onKey(code: string) {
   if (screen === 'play' && sim) {
     if (JUMP.includes(code)) jumpQueued = true;
     else if (code === 'KeyR') {
+      if (sim.status !== 'play') return;
       if (sim.commitTake()) { sfx.commit(); flash = 1; shake = Math.max(shake, 4); toast(`TAKE ${sim.takes.length} RECORDED`); }
       else { sfx.deny(); toast(sim.def.tapes === 0 ? 'NO TAPE IN THIS LEVEL' : sim.takes.length >= sim.def.tapes ? 'OUT OF TAPE — Z TO UNDO' : 'MOVE FIRST, THEN RECORD'); }
     } else if (code === 'KeyZ' || code === 'Backspace') { if (sim.undoTake()) { sfx.undo(); toast('TAKE ERASED'); } else sfx.deny(); }
@@ -117,7 +118,7 @@ type Op = number[] | 'c';
 let playback: { ops: Op[]; i: number } | null = null;
 let levelIndex = 0;
 let deathFlash = 0;
-let time = 0, shake = 0, flash = 0, levelIntro = 0, wonTimer = 0;
+let time = 0, shake = 0, flash = 0, levelIntro = 0, wonTimer = 0, winDelay = 0;
 let toastText = '', toastT = 0;
 let lastResult: Best & { newBest: boolean } = { gears: 0, time: 0, takes: 0, newBest: false };
 const toast = (s: string) => { toastText = s; toastT = 1.6; };
@@ -190,14 +191,14 @@ function onWin(x: number, y: number) {
   sfx.win(); burst(x, y, 50, C.green, 4, 0.08, 3, true); shake = 4;
   const secs = sim.t / 60, takes = sim.takes.length;
   const gears = 1 + (takes <= sim.def.parTakes ? 1 : 0) + (secs <= sim.def.parTime ? 1 : 0);
-  const prev = save.best[levelIndex];
+  const prev = bestOf(levelIndex);
   const newBest = !prev || gears > prev.gears || (gears === prev.gears && secs < prev.time);
-  if (newBest) save.best[levelIndex] = { gears: Math.max(gears, prev?.gears ?? 0), time: prev ? Math.min(prev.time, secs) : secs, takes: prev ? Math.min(prev.takes, takes) : takes };
+  if (newBest) save.best[LEVELS[levelIndex].name] = { gears: Math.max(gears, prev?.gears ?? 0), time: prev ? Math.min(prev.time, secs) : secs, takes: prev ? Math.min(prev.takes, takes) : takes };
   save.unlocked = Math.max(save.unlocked, Math.min(LEVELS.length, levelIndex + 2));
   persist();
   lastResult = { gears, time: secs, takes, newBest };
   wonTimer = 0;
-  setTimeout(() => { if (sim?.status === 'won' && screen === 'play') screen = 'won'; }, 700);
+  winDelay = 0.7;
 }
 
 // ---------- update ----------
@@ -234,6 +235,7 @@ function tick() {
       }
     }
     if (levelIntro > 0) levelIntro -= DT;
+    if (sim.status === 'won' && (winDelay -= DT) <= 0) screen = 'won';
   }
   if (screen === 'won') wonTimer += DT;
   for (let i = parts.length - 1; i >= 0; i--) {
@@ -247,6 +249,8 @@ function tick() {
 
 // ---------- render ----------
 const MONO = 'ui-monospace, "SF Mono", Menlo, Consolas, monospace';
+const SELECT_COLS = 5;
+let selectRects: { x: number; y: number; w: number; h: number }[] = [];
 const SANS = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 let ui = 1;
 
@@ -468,7 +472,7 @@ function renderHud(s: Sim) {
   if (n > s.takes.length && s.status === 'play') {
     const blink = Math.floor(time * 2) % 2 === 0;
     text(blink ? '● REC' : '  REC', x - 70 * ui, y, 13 * ui, '#ff5b5b', 'right');
-  }
+  } else if (n > 0 && s.takes.length >= n) text('OUT OF TAPE · Z undo · ENTER retry', x - 70 * ui, y, 13 * ui, C.dim, 'right');
   // hint / controls
   const hy = ch - 38 * ui;
   text(s.def.hint, cw / 2, hy, 15 * ui, C.white, 'center', SANS, '600');
@@ -539,7 +543,7 @@ function renderTitle() {
   }
   ctx.restore();
   const by = ch * 0.78, bw = 220 * ui, bh = 48 * ui;
-  button('PLAY', cx - bw * 1.5 - 16 * ui, by, bw, bh, () => { sfx.boot(); startLevel(save.best[0] ? Math.min(save.unlocked, LEVELS.length) - 1 : 0); });
+  button('PLAY', cx - bw * 1.5 - 16 * ui, by, bw, bh, () => { sfx.boot(); startLevel(bestOf(0) ? Math.min(save.unlocked, LEVELS.length) - 1 : 0); });
   button('LEVELS', cx - bw / 2, by, bw, bh, goSelect);
   button('SETTINGS', cx + bw / 2 + 16 * ui, by, bw, bh, () => openSettings('title'));
   text('SPACE to start · L for levels · M music', cx, by + bh + 30 * ui, 13 * ui, C.dim, 'center');
@@ -549,22 +553,28 @@ function renderSelect() {
   text('SELECT TEST', cw / 2, 80 * ui, 40 * ui, C.white, 'center', SANS, '800');
   const total = Object.values(save.best).reduce((a, b) => a + b.gears, 0);
   text(`${total} / ${LEVELS.length * 3} gears`, cw / 2, 120 * ui, 16 * ui, C.amber, 'center');
-  const cols = 5, w = 190 * ui, h = 130 * ui, gap = 22 * ui;
-  const x0 = cw / 2 - (cols * w + (cols - 1) * gap) / 2, y0 = ch / 2 - h - gap / 2 + 20 * ui;
+  // grid fits any level count: shrink the cards if the rows would not fit between header and BACK
+  const cols = SELECT_COLS, rows = Math.ceil(LEVELS.length / cols);
+  const top = 150 * ui, bottom = ch - 130 * ui;
+  const k = Math.min(1, (bottom - top) / (rows * 130 * ui + (rows - 1) * 22 * ui), (cw - 40 * ui) / (cols * 190 * ui + (cols - 1) * 22 * ui));
+  const u = ui * k, w = 190 * u, h = 130 * u, gap = 22 * u;
+  const x0 = cw / 2 - (cols * w + (cols - 1) * gap) / 2, y0 = top + Math.max(0, (bottom - top - (rows * h + (rows - 1) * gap)) / 2);
+  selectRects = [];
   LEVELS.forEach((L, i) => {
     const x = x0 + (i % cols) * (w + gap), y = y0 + Math.floor(i / cols) * (h + gap);
+    selectRects.push({ x, y, w, h });
     const locked = i >= save.unlocked;
     const hover = mouse.x >= x && mouse.x <= x + w && mouse.y >= y && mouse.y <= y + h;
     const on = (hover || i === selIndex) && !locked;
-    rr(ctx, x, y, w, h, 10 * ui);
+    rr(ctx, x, y, w, h, 10 * u);
     ctx.fillStyle = locked ? 'rgba(15,20,40,0.6)' : on ? 'rgba(79,243,255,0.14)' : 'rgba(20,30,60,0.8)'; ctx.fill();
     ctx.strokeStyle = on ? C.cyan : locked ? 'rgba(122,136,179,0.25)' : 'rgba(79,243,255,0.3)'; ctx.lineWidth = on ? 2 : 1.2; ctx.stroke();
-    text(String(i + 1).padStart(2, '0'), x + 16 * ui, y + 28 * ui, 28 * ui, locked ? '#3a4466' : C.cyan);
-    text(locked ? 'LOCKED' : L.name, x + 16 * ui, y + 66 * ui, 13 * ui, locked ? '#3a4466' : C.white);
-    const g = save.best[i]?.gears ?? 0;
+    text(String(i + 1).padStart(2, '0'), x + 16 * u, y + 28 * u, 28 * u, locked ? '#3a4466' : C.cyan);
+    text(locked ? 'LOCKED' : L.name, x + 16 * u, y + 66 * u, 13 * u, locked ? '#3a4466' : C.white);
+    const g = bestOf(i)?.gears ?? 0;
     for (let k = 0; k < 3; k++) {
       ctx.fillStyle = k < g ? C.amber : 'rgba(122,136,179,0.25)';
-      gear(ctx, x + 26 * ui + k * 30 * ui, y + 102 * ui, 10 * ui, 8, time * (k < g ? 0.8 : 0)); ctx.fill('evenodd');
+      gear(ctx, x + 26 * u + k * 30 * u, y + 102 * u, 10 * u, 8, time * (k < g ? 0.8 : 0)); ctx.fill('evenodd');
     }
     if (!locked) buttons.push({ x, y, w, h, act: () => startLevel(i) });
   });
@@ -809,6 +819,9 @@ requestAnimationFrame(() => requestAnimationFrame(() => { try { og()?.ready?.();
   get playing() { return !!playback; },
   get progress() { return playback ? playback.i : 1e9; },
   levelIndexOf(n: string) { return LEVELS.findIndex((l) => l.name === n); },
+  get levelCount() { return LEVELS.length; },
+  get selectRects() { return selectRects; },
+  get unlocked() { return save.unlocked; },
 };
 
 requestAnimationFrame((n) => { last = n; frame(n); });

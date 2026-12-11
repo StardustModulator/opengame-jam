@@ -24,8 +24,22 @@ Deadline: deploy must begin before **Sat 19 Dec 2026, 1:29 PM IST** (Fri 18 Dec 
 - **Tests:** smoke test now runs each phase in a fresh page (the box is memory-starved by the Benchtop Lab lanes, so a renderer can be OOM-killed; phases retry). Result: 18/18 recorded solutions dock in the real browser build, 0 console errors.
 - **Clip:** `scripts/clip.mjs` records the real game playing solutions to `docs/media/gameplay-clip.webm`.
 
-## Next (v1.0)
-- [ ] Human playtest pass by Shiva (feel of jump, par times, difficulty spikes at 12/16/17).
-- [ ] Optional: 2 more levels (19–20) if playtest shows the curve needs a breather before Final Calibration.
+## 2026-12-11 (IST) — v1.0: automated playtest + difficulty tuning (branch v1.0-polish)
+No human playtester was available, so the curve was tuned with automated playtests (full report: `docs/PLAYTEST.md`).
+- **Tool:** `scripts/difficulty.ts` replays the recorded solutions with input jitter (±1/±2/±3 ticks, 200 seeds; whole run and final run only), measures each input's success window, par slack, actions, takes and mechanics, and gives every level a difficulty score + spike flag (> 1.35x the previous 3).
+- **Solver:** hops now record the middle of the widest working range (straight-up first, nearest the middle of a lift/echo) instead of the first knife-edge value — v0.9's STACK / LASER LEDGE / PIGGYBACK "spikes" were mostly this artifact.
+- **Real spikes found (v0.9, robust solver):** TOWER 3.1x, SHAFT 2.7x, FINAL CALIBRATION 1.7x.
+- **Eased:** TOWER and SHAFT ledges one row lower (wider freeze bands); PIGGYBACK and SHAFT lifts 3 tiles wide, PIGGYBACK lift cycle 5 s → 4 s with a clearer hint; RUSH HOUR door timer 2.5 s → 3.5 s; FINAL CALIBRATION wall 4 → 3 tiles (still 4 takes); par times loosened to ≥ 1.2 × solver time + 0.5 s (never tightened).
+- **New bridge levels:** UPSWING (L14, freeze on the way up, before TOWER) and DRY RUN (L19, 3-take rehearsal before FINAL CALIBRATION). **20 levels.**
+- **Reordered** for a monotonic curve: timer rooms grouped (ONE-SHOT → DOUBLE TAP → RUSH HOUR), freeze rooms build up (UPSWING → TOWER → SHAFT), BELTWAY / OPEN LOOP → DRY RUN → FINAL.
+- **Result:** scores v0.9 → v1.0: max 19.4 → 9.9; spikes 6 → 2 (L4 STACK = tutorial ramp at a low absolute score; L20 FINAL CALIBRATION = intended peak at 1.40x, 97–100% jitter-robust). FINAL CALIBRATION is the hardest level.
+- **Fixes:** save is now v2, keyed by level name, with v1 migration (old progress and unlocks survive the reorder); level select grid fits 20 levels at any window size (the old layout overflowed below BACK with 18); win screen no longer lost when pausing during the dock delay; R ignored while dead/docked; HUD shows "OUT OF TAPE · Z undo · ENTER retry".
+- **Regression checks** in `scripts/replay-check.ts` (part of `npm run solve`): idle at spawn is safe, Z/ENTER recover from play/death/dock with the budget used up, save migration.
+- **Smoke:** extended — all 20 recorded solutions dock in the production build, level select shows 20 cards inside the window (1920×1080, 1366×768, 1024×640), v1 save migrates in the browser, 0 console errors. Falls back to the system Chrome when Playwright's Chromium is not installed.
+- **Clip:** `docs/media/gameplay-clip.webm` re-recorded (70 s, 960×540): HOLD, UPSWING (new), PIGGYBACK, RUSH HOUR, SHAFT (eased). `scripts/clip.mjs` now records at 960×540 by default (the 1280×720 recording was 23 MB).
+- Version 1.0.0.
+
+## Next
+- [ ] Shiva: optional quick human sanity play of L12–L20.
 - [ ] Optional: gamepad support.
-- [ ] Final `npm run build`, `npm run solve`, `npm run smoke`, tag v1.0, Shiva deploys by Wed 16 Dec.
+- [ ] Shiva deploys (see SUBMISSION.md checklist), aim Wed 16 Dec.

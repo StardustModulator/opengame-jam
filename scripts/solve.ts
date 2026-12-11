@@ -9,7 +9,7 @@ type Ph =
   | { waitFrozen: true }
   | { commit: true }
   | { hop: number; rel?: number; hold?: number }            // jump with dir, holding dir for `rel` ticks
-  | { mount: 'echo' | 'tile'; minY?: number; maxX?: number; dir?: number } // brute-force a hop landing on an echo / a higher tile
+  | { mount: 'echo' | 'tile'; minY?: number; maxX?: number; dir?: number; dxs?: number[] } // brute-force a hop landing on an echo / a higher tile
   | { airCommit: (s: Sim) => boolean; dir: number; rel?: number }
   | { until: (s: Sim) => boolean; max?: number };       // jump and commit mid-air when cond is true
 
@@ -57,7 +57,9 @@ function exec(s: Sim, ph: Ph, resolved: Map<Ph, Ph[]>, ctx: { plan: Ph[]; takeSt
     if (!resolved.has(ph)) {
       // brute force: replay this take's earlier phases, then try (offset, rel) hops
       const y0 = () => s.p.y;
-      for (const dx of [0, -8, 8, -16, 16, -24, 24, -32, 32, -48, 48, -64, 64]) for (const dir of ph.dir ? [ph.dir] : [1, -1]) for (let rel = 2; rel <= 60; rel += 2) {
+      // For each (offset, dir) scan every release tick; keep the middle of the longest run of
+      // working values so the recorded hop is the most forgiving one, not a knife-edge.
+      const attempt = (dx: number, dir: number, rel: number): (Ph[] & { off?: number }) | null => {
         try {
           s.restart();
           for (let j = ctx.takeStart; j < ctx.idx; j++) exec(s, ctx.plan[j], resolved, { ...ctx, idx: j });
@@ -67,8 +69,34 @@ function exec(s: Sim, ph: Ph, resolved: Map<Ph, Ph[]>, ctx: { plan: Ph[]; takeSt
           seq.push({ hop: dir, rel });
           for (const q of seq) exec(s, q, resolved, ctx);
           const ok = s.p.onGround && s.p.y < startY - 4 && (ph.mount === 'echo' ? s.p.groundEcho >= 0 : s.p.groundEcho < 0) && (ph.minY === undefined || s.p.y <= ph.minY);
-          if (ok) { resolved.set(ph, seq); s.restart(); for (let j = ctx.takeStart; j < ctx.idx; j++) exec(s, ctx.plan[j], resolved, { ...ctx, idx: j }); for (const q of seq) exec(s, q, resolved, ctx); return; }
-        } catch (e) { if (!(e instanceof Died) && !(e as Error).message.startsWith('stuck')) throw e; }
+          if (!ok) return null;
+          // distance from the middle of what we landed on (lifts / echoes); ledges have no middle
+          const mid = s.p.groundLift >= 0 ? s.lifts[s.p.groundLift].x + s.lifts[s.p.groundLift].w / 2 - 11 : s.p.groundEcho >= 0 ? s.echoPos(s.p.groundEcho).x : null;
+          return Object.assign(seq, { off: mid === null ? 0 : Math.abs(s.p.x - mid) });
+        } catch (e) { if (!(e instanceof Died) && !(e as Error).message.startsWith('stuck')) throw e; return null; }
+      };
+      let pick: { dx: number; dir: number; rel: number; len: number; off: number } | null = null;
+      for (const dx of ph.dxs ?? [0, -8, 8, -16, 16, -24, 24, -32, 32, -48, 48, -64, 64]) {
+       for (const dir of ph.dir !== undefined ? [ph.dir] : [0, 1, -1]) {
+        let best: number[] = [], cur: number[] = [];
+        const off = new Map<number, number>();
+        for (let rel = 2; rel <= (dir ? 60 : 2); rel += 2) {
+          const a = attempt(dx, dir, rel);
+          if (a) { off.set(rel, a.off ?? 0); cur.push(rel); if (cur.length > best.length) best = [...cur]; } else cur = [];
+        }
+        if (best.length) {
+          // middle of the widest working range, unless another release lands nearer the middle of a lift / echo
+          let rel = best[Math.floor((best.length - 1) / 2)];
+          for (const r of best) if (off.get(r)! < off.get(rel)! - 4) rel = r;
+          const o = off.get(rel)!;
+          if (!pick || o < pick.off - 4) pick = { dx, dir, rel, len: best.length, off: o };
+        }
+       }
+       if (pick) break;
+      }
+      if (pick) {
+        const seq = attempt(pick.dx, pick.dir, pick.rel)!;
+        resolved.set(ph, seq); s.restart(); for (let j = ctx.takeStart; j < ctx.idx; j++) exec(s, ctx.plan[j], resolved, { ...ctx, idx: j }); for (const q of seq) exec(s, q, resolved, ctx); return;
       }
       throw new Error(`no mount found at plan step ${ctx.idx} from x=${s.p.x.toFixed(0)}`);
     }
@@ -105,18 +133,20 @@ const plans: Record<string, Ph[]> = {
   'RELAY': [{ to: cx(4) }, { commit: true }, { to: cx(13), jumpWalls: true }, { commit: true }, { to: cx(26), jumpWalls: true }],
   'FREEZE FRAME': [{ to: cx(8) }, { airCommit: (s) => s.p.vy > 0 && s.p.y > 340, dir: 1 }, F, { to: cx(7) }, { mount: 'echo', dir: 1 }, { hop: 1 }, { to: cx(22) }],
   'LASER LEDGE': [{ to: cx(3) }, { commit: true }, F, { mount: 'echo', dir: 1 }, { mount: 'tile', dir: 1 }, { to: cx(5) }, { commit: true }, F, { mount: 'echo', dir: 1 }, { mount: 'tile', dir: 1 }, { to: cx(26), jumpWalls: true }],
-  'TOWER': [{ to: cx(18) }, { airCommit: (s) => s.p.vy < 0 && s.p.y + 28 < 15 * T - 52, dir: 0 }, F, { to: cx(16) }, { mount: 'echo', dir: 1 },
-   { airCommit: (s) => s.p.vy < 0 && s.p.y + 28 < 15 * T - 52 - 28 - 52, dir: 0 }, F, { to: cx(16) }, { mount: 'echo', dir: 1 }, { mount: 'echo', dir: 1 }, { mount: 'tile', dir: 1 }, { to: cx(24) }],
+  'TOWER': [{ to: cx(18) }, { airCommit: (s) => s.p.vy < 0 && s.p.y + 28 < 15 * T - 26, dir: 0 }, F, { to: cx(18) }, { mount: 'echo' },
+   { airCommit: (s) => s.p.vy < 0 && s.p.y + 28 < 15 * T - 26 - 28 - 26, dir: 0 }, F, { to: cx(18) }, { mount: 'echo' }, { mount: 'echo' }, { mount: 'tile', dir: 1 }, { to: cx(24) }],
   'OPEN LOOP': [{ to: cx(3) }, { commit: true }, { to: cx(11) }, { airCommit: (s) => s.p.vy > 0 && s.p.y + 28 > 15 * T - 34, dir: 1 }, F, { to: cx(10) }, { mount: 'echo', dir: 1 }, { hop: 1 }, { to: cx(25) }],
   'FINAL CALIBRATION': [{ to: cx(4) }, { commit: true }, { to: cx(9) }, { commit: true }, F, { to: cx(8) }, { mount: 'echo', dir: 1 }, { mount: 'tile', dir: 1 }, { to: cx(11) }, { commit: true },
-   F, { to: cx(21), jumpWalls: true }, { airCommit: (s) => s.p.vy < 0 && s.p.y + 28 < 15 * T - 50, dir: 0 }, F, { to: cx(8) }, { mount: 'echo', dir: 1 }, { mount: 'tile', dir: 1 }, { to: cx(19), jumpWalls: true }, { mount: 'echo', dir: 1 }, { mount: 'tile', dir: 1 }, { to: cx(26) }],
+   F, { to: cx(21), jumpWalls: true }, { commit: true }, F, { to: cx(8) }, { mount: 'echo', dir: 1 }, { mount: 'tile', dir: 1 }, { to: cx(19), jumpWalls: true }, { mount: 'echo', dir: 1 }, { mount: 'tile', dir: 1 }, { to: cx(26) }],
+  'DRY RUN': [{ to: cx(4) }, { commit: true }, { to: cx(12) }, { commit: true }, F, { to: cx(11) }, { mount: 'echo', dir: 1 }, { mount: 'tile', dir: 1 }, { to: cx(14) }, { commit: true }, F, { to: cx(11) }, { mount: 'echo', dir: 1 }, { mount: 'tile', dir: 1 }, { to: cx(25) }],
   'BELT DRIVE': [{ to: cx(9), jumpWalls: true }, { commit: true }, { to: cx(27), jumpWalls: true }],
   'POWER LIFT': [{ wait: 150 }, { to: cx(10) }, { commit: true }, { to: cx(17) }, { mount: 'tile', dir: 1 }, { until: (s) => s.lifts[0].u >= 0.999 }, { hop: 1, rel: 30 }, { to: cx(26) }],
   'ONE-SHOT': [{ wait: 200 }, { to: cx(2) }, { commit: true }, { to: cx(24) }, { until: (s) => s.channels[0] }, { to: cx(27) }],
-  'PIGGYBACK': [{ to: cx(17) }, { until: (s) => s.lifts[0].u < 0.02 }, { mount: 'tile', dir: 1 }, { until: (s) => s.lifts[0].u > 0.99 }, { commit: true }, { to: cx(17) }, { until: (s) => s.t > 200 && s.lifts[0].u < 0.02 }, { mount: 'tile', dir: 1 }, { until: (s) => s.lifts[0].u > 0.97 }, { mount: 'echo' }, { mount: 'tile', dir: 1 }, { to: cx(26) }],
+  'PIGGYBACK': [{ to: cx(17) }, { until: (s) => s.lifts[0].u < 0.02 }, { mount: 'tile', dir: 1 }, { until: (s) => s.lifts[0].u > 0.99 }, { commit: true }, { to: cx(17) }, { until: (s) => s.t > 200 && s.lifts[0].u < 0.02 }, { mount: 'tile', dir: 1 }, { until: (s) => s.lifts[0].u > 0.97 }, { mount: 'echo', dir: 0 }, { mount: 'tile', dir: 1 }, { to: cx(26) }],
   'BELTWAY': [{ to: cx(14), jumpWalls: true }, { commit: true }, { to: cx(16), jumpWalls: true }, { commit: true }, F, { to: cx(14), jumpWalls: true }, { mount: 'echo', dir: 1 }, { mount: 'tile', dir: 1 }, F, { to: cx(27), jumpWalls: true }],
   'DOUBLE TAP': [{ to: cx(2) }, { commit: true }, { to: cx(19) }, { until: (s) => s.channels[0] && s.channels[1] }, { to: cx(27) }],
-  'SHAFT': [{ to: cx(3) }, { commit: true }, { to: cx(17) }, { until: (s) => s.lifts[0].u < 0.02 }, { mount: 'tile', dir: 1 }, { until: (s) => s.lifts[0].u > 0.985 }, { airCommit: (s) => s.p.vy < 0 && s.p.y + 28 < 10 * T - 48, dir: 0 }, { to: cx(17) }, { until: (s) => s.t > 300 && s.lifts[0].u < 0.02 }, { mount: 'tile', dir: 1 }, { until: (s) => s.lifts[0].u > 0.97 }, { mount: 'echo' }, { mount: 'tile', dir: 1 }, { to: cx(26) }],
+  'UPSWING': [{ to: cx(17) }, { airCommit: (s) => s.p.vy < 0 && s.p.y + 28 < 15 * T - 36, dir: 0 }, F, { to: cx(17) }, { mount: 'echo' }, { mount: 'tile', dir: 1 }, { to: cx(25) }],
+  'SHAFT': [{ to: cx(3) }, { commit: true }, { to: cx(17) }, { until: (s) => s.lifts[0].u < 0.02 }, { mount: 'tile', dir: 1 }, { until: (s) => s.lifts[0].u > 0.985 }, { airCommit: (s) => s.p.vy < 0 && s.p.y + 28 < 10 * T - 22, dir: 0 }, { to: cx(17) }, { until: (s) => s.t > 300 && s.lifts[0].u < 0.02 }, { mount: 'tile', dir: 1 }, { until: (s) => s.lifts[0].u > 0.97 }, { mount: 'echo' }, { mount: 'tile', dir: 1 }, { to: cx(26) }],
   'RUSH HOUR': [{ wait: 240 }, { to: cx(3) }, { commit: true }, { to: cx(21), jumpWalls: true }, { until: (s) => s.channels[0] }, { to: cx(27) }],
 };
 
@@ -132,8 +162,13 @@ for (let i = 0; i < LEVELS.length; i++) {
     if (!ok) fails++;
   } catch (e) { console.log(`FAIL L${i + 1} ${LEVELS[i].name}: ${(e as Error).message}`); fails++; }
 }
-if (!process.env.ONLY) {
-  const { writeFileSync } = await import('node:fs');
-  writeFileSync(new URL('./solutions.json', import.meta.url), JSON.stringify(solutions));
+{
+  // ONLY=<names> re-solves just those levels and merges them into the saved file
+  const { writeFileSync, readFileSync, existsSync } = await import('node:fs');
+  const file = new URL('./solutions.json', import.meta.url);
+  const prev = only && existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
+  const merged: Record<string, Op[]> = {};
+  for (const L of LEVELS) { const ops = solutions[L.name] ?? prev[L.name]; if (ops) merged[L.name] = ops; }
+  writeFileSync(file, JSON.stringify(merged));
 }
 process.exit(fails ? 1 : 0);
