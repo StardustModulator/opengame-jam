@@ -99,7 +99,7 @@ function mechanics(L: LevelDef) {
 
 interface Row {
   i: number; name: string; tapes: number; takes: number; final: number; total: number; actions: number;
-  mech: number; jit: number[]; tight: number; preciseJumps: number; jumps: number; minWin: number;
+  mech: number; jit: number[]; jitFinal: number; tight: number; preciseJumps: number; jumps: number; minWin: number;
   par: number; slack: number; score: number; ok: boolean;
 }
 
@@ -121,6 +121,14 @@ function analyse(i: number): Row {
     }
     return ok / SEEDS;
   });
+  // final run only (takes recorded exactly, then a human executes the last run with ±2 ticks of noise)
+  let okF = 0;
+  for (let seed = 0; seed < SEEDS; seed++) {
+    const r = rng(seed * 31337 + i);
+    const o = build(segs, (ss) => (ss === segs.length - 1 ? Math.round(r() * 4) - 2 : 0));
+    if (o && docks(L, o).won) okF++;
+  }
+  const jitFinal = okF / SEEDS;
   // per-boundary windows
   let tight = 0, preciseJumps = 0, jumps = 0, minWin = 99;
   segs.forEach((sg, s) => sg.runs.forEach((run, b) => {
@@ -146,8 +154,9 @@ function analyse(i: number): Row {
   const precision = 1 - (jit[0] + jit[1] + jit[2]) / 3;
   // SCORE: concept load (takes, mechanics), execution (precision, tight inputs, actions), length
   const score = 1.2 * base.sim.takes.length + 0.6 * mech + 0.05 * actions + 0.08 * total + 6 * precision + 0.6 * tight;
+  if (process.env.DEBUG) console.log(`  ${L.name} parts takes ${(1.2 * base.sim.takes.length).toFixed(1)} mech ${(0.6 * mech).toFixed(1)} act ${(0.05 * actions).toFixed(1)} len ${(0.08 * total).toFixed(1)} prec ${(6 * precision).toFixed(1)} tight ${(0.6 * tight).toFixed(1)}`);
   return {
-    i, name: L.name, tapes: L.tapes, takes: base.sim.takes.length, final, total, actions, mech, jit, tight, preciseJumps, jumps,
+    i, name: L.name, tapes: L.tapes, takes: base.sim.takes.length, final, total, actions, mech, jit, jitFinal, tight, preciseJumps, jumps,
     minWin, par: L.parTime, slack: L.parTime - final, score, ok: base.won,
   };
 }
@@ -161,19 +170,20 @@ rows.forEach((r, k) => {
   if (k < 3 || ONLY) return;
   const avg = (rows[k - 1].score + rows[k - 2].score + rows[k - 3].score) / 3;
   (r as Row & { ratio?: number }).ratio = r.score / avg;
-  if (r.score > 1.35 * avg) spikes.push(`L${r.i + 1} ${r.name} (${(r.score / avg).toFixed(2)}x)`);
+  // ratio rule from the brief, plus a 1.5-point floor so the tiny early scores do not flag the normal ramp
+  if (r.score > 1.35 * avg && r.score - avg > 1.5) spikes.push(`L${r.i + 1} ${r.name} (${(r.score / avg).toFixed(2)}x)`);
 });
 const pctS = (v: number) => `${Math.round(v * 100)}%`;
-const head = '| # | Level | Takes/Tapes | Final s | Par s (slack) | Total s | Actions | Mech | Jitter ±1/±2/±3 dock | Tight inputs | Precise jumps | Min window | Score | vs prev3 |';
-const sep = '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|';
+const head = '| # | Level | Takes/Tapes | Final s | Par s (slack) | Total s | Actions | Mech | Jitter ±1/±2/±3 dock | Final-run ±2 | Tight inputs | Precise jumps | Min window | Score | vs prev3 |';
+const sep = '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|';
 const lines = rows.map((r) => {
   const ratio = (r as Row & { ratio?: number }).ratio;
-  return `| ${r.i + 1} | ${r.name}${r.ok ? '' : ' (NOT DOCKED)'} | ${r.takes}/${r.tapes} | ${r.final.toFixed(2)} | ${r.par} (${r.slack >= 0 ? '+' : ''}${r.slack.toFixed(2)}) | ${r.total.toFixed(1)} | ${r.actions} | ${r.mech} | ${r.jit.map(pctS).join(' / ')} | ${r.tight} | ${r.preciseJumps}/${r.jumps} | ${r.minWin >= 61 ? '≥61' : r.minWin} | **${r.score.toFixed(1)}** | ${ratio ? ratio.toFixed(2) + 'x' : '–'} |`;
+  return `| ${r.i + 1} | ${r.name}${r.ok ? '' : ' (NOT DOCKED)'} | ${r.takes}/${r.tapes} | ${r.final.toFixed(2)} | ${r.par} (${r.slack >= 0 ? '+' : ''}${r.slack.toFixed(2)}) | ${r.total.toFixed(1)} | ${r.actions} | ${r.mech} | ${r.jit.map(pctS).join(' / ')} | ${pctS(r.jitFinal)} | ${r.tight} | ${r.preciseJumps}/${r.jumps} | ${r.minWin >= 61 ? '≥61' : r.minWin} | **${r.score.toFixed(1)}** | ${ratio ? ratio.toFixed(2) + 'x' : '–'} |`;
 });
 const table = [head, sep, ...lines].join('\n');
 const hardest = rows.reduce((a, b) => (b.score > a.score ? b : a), rows[0]);
 const summary = [
-  `spikes (>1.35x prev-3 average): ${spikes.length ? spikes.join(', ') : 'none'}`,
+  `spikes (>1.35x prev-3 average and >1.5 pts above it): ${spikes.length ? spikes.join(', ') : 'none'}`,
   `hardest: L${hardest.i + 1} ${hardest.name} (${hardest.score.toFixed(1)})`,
   `not docked: ${rows.filter((r) => !r.ok).map((r) => r.name).join(', ') || 'none'}`,
 ];
@@ -181,6 +191,6 @@ if (MD) {
   writeFileSync(MD, table + '\n\n' + summary.map((s) => `- ${s}`).join('\n') + '\n');
   console.log(`wrote ${MD}`);
 }
-console.log(rows.map((r) => `L${String(r.i + 1).padStart(2)} ${r.name.padEnd(18)} score ${r.score.toFixed(1).padStart(5)}  jit ${r.jit.map(pctS).join('/')}  tight ${r.tight}  minWin ${r.minWin}  slack ${r.slack.toFixed(2)}`).join('\n'));
+console.log(rows.map((r) => `L${String(r.i + 1).padStart(2)} ${r.name.padEnd(18)} score ${r.score.toFixed(1).padStart(5)}  jit ${r.jit.map(pctS).join('/')} fin ${pctS(r.jitFinal)}  tight ${r.tight}  minWin ${r.minWin}  slack ${r.slack.toFixed(2)}`).join('\n'));
 console.log(summary.join('\n'));
 process.exit(rows.every((r) => r.ok) ? 0 : 1);
