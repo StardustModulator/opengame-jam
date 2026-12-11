@@ -10,7 +10,7 @@ const server = serve(4318);
 // Playwright's bundled Chromium if installed, otherwise the system Chrome (no browser download needed)
 const launchOpts = { args: ['--renderer-process-limit=1', '--disable-dev-shm-usage', '--disable-gpu', '--js-flags=--max-old-space-size=256'] };
 const browser = await chromium.launch(launchOpts).catch(() => chromium.launch({ ...launchOpts, channel: 'chrome' }));
-const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, recordVideo: { dir: tmp, size: { width: 1280, height: 720 } } });
+const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, recordVideo: { dir: tmp, size: { width: +(process.env.CLIP_W ?? 960), height: +(process.env.CLIP_H ?? 540) } } });
 const page = await ctx.newPage();
 await page.goto('http://127.0.0.1:4318/index.html');
 await page.waitForFunction(() => window.__teach?.screen === 'title');

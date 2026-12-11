@@ -36,6 +36,7 @@ No human playtester was available, so the curve was tuned with automated playtes
 - **Fixes:** save is now v2, keyed by level name, with v1 migration (old progress and unlocks survive the reorder); level select grid fits 20 levels at any window size (the old layout overflowed below BACK with 18); win screen no longer lost when pausing during the dock delay; R ignored while dead/docked; HUD shows "OUT OF TAPE · Z undo · ENTER retry".
 - **Regression checks** in `scripts/replay-check.ts` (part of `npm run solve`): idle at spawn is safe, Z/ENTER recover from play/death/dock with the budget used up, save migration.
 - **Smoke:** extended — all 20 recorded solutions dock in the production build, level select shows 20 cards inside the window (1920×1080, 1366×768, 1024×640), v1 save migrates in the browser, 0 console errors. Falls back to the system Chrome when Playwright's Chromium is not installed.
+- **Clip:** `docs/media/gameplay-clip.webm` re-recorded (70 s, 960×540): HOLD, UPSWING (new), PIGGYBACK, RUSH HOUR, SHAFT (eased). `scripts/clip.mjs` now records at 960×540 by default (the 1280×720 recording was 23 MB).
 - Version 1.0.0.
 
 ## Next
