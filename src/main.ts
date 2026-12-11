@@ -103,6 +103,7 @@ function onKey(code: string) {
   if (screen === 'play' && sim) {
     if (JUMP.includes(code)) jumpQueued = true;
     else if (code === 'KeyR') {
+      if (sim.status !== 'play') return;
       if (sim.commitTake()) { sfx.commit(); flash = 1; shake = Math.max(shake, 4); toast(`TAKE ${sim.takes.length} RECORDED`); }
       else { sfx.deny(); toast(sim.def.tapes === 0 ? 'NO TAPE IN THIS LEVEL' : sim.takes.length >= sim.def.tapes ? 'OUT OF TAPE — Z TO UNDO' : 'MOVE FIRST, THEN RECORD'); }
     } else if (code === 'KeyZ' || code === 'Backspace') { if (sim.undoTake()) { sfx.undo(); toast('TAKE ERASED'); } else sfx.deny(); }
@@ -249,6 +250,7 @@ function tick() {
 // ---------- render ----------
 const MONO = 'ui-monospace, "SF Mono", Menlo, Consolas, monospace';
 const SELECT_COLS = 5;
+let selectRects: { x: number; y: number; w: number; h: number }[] = [];
 const SANS = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 let ui = 1;
 
@@ -557,8 +559,10 @@ function renderSelect() {
   const k = Math.min(1, (bottom - top) / (rows * 130 * ui + (rows - 1) * 22 * ui), (cw - 40 * ui) / (cols * 190 * ui + (cols - 1) * 22 * ui));
   const u = ui * k, w = 190 * u, h = 130 * u, gap = 22 * u;
   const x0 = cw / 2 - (cols * w + (cols - 1) * gap) / 2, y0 = top + Math.max(0, (bottom - top - (rows * h + (rows - 1) * gap)) / 2);
+  selectRects = [];
   LEVELS.forEach((L, i) => {
     const x = x0 + (i % cols) * (w + gap), y = y0 + Math.floor(i / cols) * (h + gap);
+    selectRects.push({ x, y, w, h });
     const locked = i >= save.unlocked;
     const hover = mouse.x >= x && mouse.x <= x + w && mouse.y >= y && mouse.y <= y + h;
     const on = (hover || i === selIndex) && !locked;
@@ -815,6 +819,9 @@ requestAnimationFrame(() => requestAnimationFrame(() => { try { og()?.ready?.();
   get playing() { return !!playback; },
   get progress() { return playback ? playback.i : 1e9; },
   levelIndexOf(n: string) { return LEVELS.findIndex((l) => l.name === n); },
+  get levelCount() { return LEVELS.length; },
+  get selectRects() { return selectRects; },
+  get unlocked() { return save.unlocked; },
 };
 
 requestAnimationFrame((n) => { last = n; frame(n); });

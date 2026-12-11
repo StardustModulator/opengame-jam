@@ -9,17 +9,21 @@ const server = serve(4317);
 const url = 'http://127.0.0.1:4317/index.html';
 const out = new URL('../docs/media/', import.meta.url).pathname;
 const VW = +(process.env.VW ?? 1920), VH = +(process.env.VH ?? 1080);
-const browser = await chromium.launch({ args: ['--renderer-process-limit=1'] });
+// Playwright's bundled Chromium if installed, otherwise the system Chrome (no browser download needed)
+const launchOpts = { args: ['--renderer-process-limit=1', '--disable-dev-shm-usage', '--disable-gpu', '--js-flags=--max-old-space-size=256'] };
+const browser = await chromium.launch(launchOpts).catch(() => chromium.launch({ ...launchOpts, channel: 'chrome' }));
 const errors = [];
 const results = {};
 
-async function phase(name, fn, tries = 3) {
+async function phase(name, fn, tries = 5, vp = { width: VW, height: VH }) {
   for (let t = 1; t <= tries; t++) {
-    const page = await browser.newPage({ viewport: { width: VW, height: VH } });
+    const page = await browser.newPage({ viewport: vp });
     let crashed = false;
     page.on('crash', () => { crashed = true; });
     page.on('pageerror', (e) => errors.push(`${name}: ${e}`));
     page.on('console', (m) => { if (m.type() === 'error') errors.push(`${name}: ${m.text()}`); });
+    page.on('requestfailed', (r) => errors.push(`${name}: request failed ${r.url()}`));
+    page.on('response', (r) => { if (r.status() >= 400) errors.push(`${name}: HTTP ${r.status()} ${r.url()}`); });
     try {
       const t0 = Date.now();
       await page.goto(url);
@@ -77,7 +81,7 @@ await phase('death', async (page) => {
 });
 
 // Every level: play the recorded solver solution in the real game.
-const shots = { 'PIGGYBACK': 0.82, 'SHAFT': 0.8, 'RUSH HOUR': 0.62, 'FINAL CALIBRATION': 0.93, 'BELTWAY': 0.7, 'POWER LIFT': 0.85, 'DOUBLE TAP': 0.55 };
+const shots = { 'PIGGYBACK': 0.82, 'SHAFT': 0.8, 'RUSH HOUR': 0.62, 'FINAL CALIBRATION': 0.93, 'BELTWAY': 0.7, 'POWER LIFT': 0.85, 'DOUBLE TAP': 0.55, 'UPSWING': 0.8, 'TOWER': 0.85, 'DRY RUN': 0.9 };
 const names = Object.keys(sol);
 let docked = 0;
 for (const name of names) {
@@ -93,7 +97,7 @@ for (const name of names) {
       if (st.s === 'won') { docked++; return; }
     }
     throw new Error(`${name} solution did not dock in the browser`);
-  });
+  }, 6, { width: 1280, height: 720 }); // smaller canvas: less renderer memory on a shared box
 }
 results['recorded solutions docked in browser'] = `${docked}/${names.length}`;
 
@@ -102,15 +106,46 @@ await phase('menus', async (page) => {
   await page.waitForTimeout(300);
   await page.keyboard.press('Escape'); await page.waitForTimeout(200);
   await page.screenshot({ path: out + 'pause.png' });
+  // pause menu: RESUME, RESTART LEVEL, LEVEL SELECT, SETTINGS (wraps)
   await page.keyboard.press('ArrowUp'); await page.keyboard.press('Enter'); await page.waitForTimeout(200);
+  if (await page.evaluate(() => window.__teach.screen) !== 'settings') throw new Error('pause menu did not open settings');
   await page.screenshot({ path: out + 'settings.png' });
-  await page.keyboard.press('Escape'); await page.keyboard.press('ArrowUp'); await page.keyboard.press('ArrowUp'); await page.keyboard.press('Enter'); await page.waitForTimeout(300);
-  await page.screenshot({ path: out + 'level-select.png' });
+  await page.keyboard.press('Escape'); await page.keyboard.press('ArrowUp'); await page.keyboard.press('Enter'); await page.waitForTimeout(300);
+  if (await page.evaluate(() => window.__teach.screen) !== 'select') throw new Error('pause menu did not open level select');
   results['headless fps (software rendering, indicative)'] = await page.evaluate(() => new Promise((r) => { let n = 0; const s = performance.now(); const f = () => { n++; if (performance.now() - s < 2000) requestAnimationFrame(f); else r(n / 2); }; requestAnimationFrame(f); }));
 });
 
+// Level select: a v0.9 (v1, index-keyed) save migrates, every level has a card, cards fit the window.
+await phase('level-select', async (page) => {
+  await page.evaluate(() => {
+    const best = {}; for (let i = 0; i < 12; i++) best[i] = { gears: 1 + (i % 3), time: 5, takes: 1 };
+    localStorage.removeItem('teachmode.save.v2');
+    localStorage.setItem('teachmode.save.v1', JSON.stringify({ unlocked: 13, best }));
+  });
+  await page.reload();
+  await page.waitForFunction(() => window.__teach?.screen === 'title', null, { timeout: 120000 });
+  await page.keyboard.press('KeyL'); await page.waitForTimeout(400);
+  const info = await page.evaluate(() => ({ n: window.__teach.levelCount, rects: window.__teach.selectRects, unlocked: window.__teach.unlocked, w: innerWidth, h: innerHeight }));
+  if (info.n !== names.length) throw new Error(`game has ${info.n} levels, solutions.json has ${names.length}`);
+  if (info.rects.length !== info.n) throw new Error(`level select shows ${info.rects.length} cards, expected ${info.n}`);
+  if (info.unlocked < 13) throw new Error(`v1 save migration lost unlocks (${info.unlocked})`);
+  // BACK button top edge is at innerHeight - 110 * ui (same ui formula as the game)
+  const backTop = (w, h) => h - 110 * Math.max(0.7, Math.min(1.8, Math.min(w / 1500, h / 860)));
+  const offscreen = info.rects.filter((r) => r.x < 0 || r.y < 0 || r.x + r.w > info.w || r.y + r.h > backTop(info.w, info.h));
+  if (offscreen.length) throw new Error(`${offscreen.length} level cards off screen / under BACK`);
+  results['level select cards'] = `${info.rects.length}/${info.n}, unlocked after v1 migration ${info.unlocked}`;
+  await page.screenshot({ path: out + 'level-select.png' });
+  for (const [w, h] of [[1024, 640], [1366, 768]]) {
+    await page.setViewportSize({ width: w, height: h }); await page.waitForTimeout(300);
+    const r = await page.evaluate(() => window.__teach.selectRects);
+    if (r.length !== info.n || r.some((q) => q.x < 0 || q.x + q.w > w || q.y + q.h > backTop(w, h))) throw new Error(`level cards overflow at ${w}x${h}`);
+    if (w === 1024) await page.screenshot({ path: out + `level-select-${w}x${h}.png` });
+  }
+  await page.evaluate(() => { localStorage.removeItem('teachmode.save.v1'); localStorage.removeItem('teachmode.save.v2'); });
+});
+
 await phase('sizes', async (page) => {
-  await page.evaluate(() => window.__teach.startLevel(15));
+  await page.evaluate(() => window.__teach.startLevel(window.__teach.levelIndexOf('DOUBLE TAP')));
   for (const [w, h] of [[1366, 768], [2560, 1440], [3440, 1440], [1024, 640]]) {
     await page.setViewportSize({ width: w, height: h });
     await page.waitForTimeout(500);
