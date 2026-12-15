@@ -31,7 +31,7 @@ export const LEVELS: LevelDef[] = [
   },
   {
     name: 'HOLD',
-    hint: 'Stand on the plate and press R to commit a TAKE. Your echo will hold it.',
+    hint: 'Walk onto the plate, then press R to commit a TAKE. Your echo will hold it.',
     tapes: 1, parTakes: 1, parTime: 6,
     map: [
       '##############################',

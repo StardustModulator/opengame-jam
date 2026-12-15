@@ -5,8 +5,9 @@ import { readFileSync } from 'node:fs';
 import { serve } from './serve.mjs';
 
 const sol = JSON.parse(readFileSync(new URL('./solutions.json', import.meta.url), 'utf8'));
-const server = serve(4317);
-const url = 'http://127.0.0.1:4317/index.html';
+const PORT = +(process.env.SMOKE_PORT ?? 4317); // override if another checkout is running its smoke test
+const server = serve(PORT);
+const url = `http://127.0.0.1:${PORT}/index.html`;
 const out = new URL('../docs/media/', import.meta.url).pathname;
 const VW = +(process.env.VW ?? 1920), VH = +(process.env.VH ?? 1080);
 // Playwright's bundled Chromium if installed, otherwise the system Chrome (no browser download needed)
