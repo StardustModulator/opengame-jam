@@ -81,7 +81,7 @@ Not issues: the `npm install` warning "esbuild@0.25.12 install scripts not yet c
 | `npm run smoke` | `recorded solutions docked in browser: 20/20`, `level select cards: 20/20`, headless 60.5 fps, `errors: none` |
 | `npm run qa` | `18 passed, 0 failed` (offline first frame 111 ms; frame 16.7 ms median at 1920×1080) |
 
-The final branch commit was also checked out in the clean clone, and `npm run build` was re-run there: identical output (see PROGRESS).
+The branch commit `cc8c152` was also fetched into the clean clone and built there. The output was identical: the same `index-DdVrXzsY.js` hash, 2 files, 0 symlinks, clean `git status`.
 
 ## 6. Deliberately left
 - The in-game issues S1–S8 are reported only; `src/` and `scripts/` belong to the code pass.
