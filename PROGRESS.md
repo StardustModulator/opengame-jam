@@ -61,6 +61,13 @@ Suggested v1.0.1 PROGRESS line for the caller: *"v1.0.1: docs synced with the 13
 - New tests: `npm run qa` (18 browser phases), `npm run fuzz` (1.8 M random ticks), settings checks in replay-check.
 - Merged with the docs QA branch on `release/v1.0.1`; version 1.0.1. `scripts/solutions.json` unchanged.
 
+## 2026-12-15 (IST) — v1.0.2 docs QA: second player-facing / submission-readiness pass (branch qa/v1.0.2-docs)
+Docs only (src/, scripts/, levels and solutions untouched). Full report: QA2-DOCS.md.
+- **Rules re-fetched again:** still "last updated 13 Dec 2026", no changes; plan unchanged (deploy and publish before close, aim Wed 16 Dec).
+- **Fixed in docs:** pause "Esc or P" (P resumes since v1.0.1); AI disclosure now cites the v1.0.1 Claude-trailered QA commits too (model list still `claude`); build size ~60 KB / ~20 KB gzip (2 files, ~61 KB); controls table completed (won/end screens, settings); judge-facing description and how-to-play rewritten (truthful); README rewritten (pitch, controls, all npm scripts incl. `qa`, `fuzz`, `preview`); checklist wording matches the docs UI (*Ready to publish*, Confirm details, Enter the jam); `docs/media/title.png` intentionally refreshed to the v1.0.1 title layout.
+- **First-time / returning player walkthrough** in headless Chrome at the 5 judged sizes: 0 console errors, nothing clipped or overlapping, no menu dead ends. In-game UX items S1–S8 reported for the code pass (biggest: an idle R press in HOLD wastes the only tape; run clock runs under the intro card; hint text ~8.5 px at 1024×640; no key hints on the result/end screens).
+- **Clean clone:** npm install, build (59.92 KB JS / 19.78 KB gzip, no maps/symlinks/URLs), solve (20/20, 3 gears), fuzz (1.8 M ticks clean), smoke (20/20 dock, 0 errors), qa (18/18) all green.
+
 ## Next
 - [ ] Shiva: optional quick human sanity play of L12–L20.
 - [ ] Optional: gamepad support.
