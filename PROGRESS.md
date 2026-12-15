@@ -56,6 +56,11 @@ No spelling or grammar errors in the in-game strings (level names, hints, HUD, m
 
 Suggested v1.0.1 PROGRESS line for the caller: *"v1.0.1: docs synced with the 13 Dec 2026 jam rules (upload must finish before close, `opengame setup`, model list `claude`), controls table matches the game, ASSETS level count."*
 
+## 2026-12-15 (IST) — v1.0.1: code QA pass (branch qa/v1.0.1-code) + merge
+- Full audit of the production build (all 20 levels, input, menus, save/load, audio, resize/DPR, touch, offline, console). 12 bugs fixed, see QA-CODE.md: echo-carry wall/ceiling clipping, Tab focus loss, stuck keys after shortcuts/hidden tab, frozen-timer tick buzz, Z/ENTER cancelling the dock result, corrupt settings breaking audio/keys, background-tab music, M toggle not saved, DPR change, title parade overlapping the tagline, Space vs PLAY on title, P not resuming.
+- New tests: `npm run qa` (18 browser phases), `npm run fuzz` (1.8 M random ticks), settings checks in replay-check.
+- Merged with the docs QA branch on `release/v1.0.1`; version 1.0.1. `scripts/solutions.json` unchanged.
+
 ## Next
 - [ ] Shiva: optional quick human sanity play of L12–L20.
 - [ ] Optional: gamepad support.

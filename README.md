@@ -1,6 +1,6 @@
 # TEACH MODE
 
-*Record a run. It becomes your teammate.* A robot puzzle-platformer for OpenGame Game Jam #1 (Platformer track). 20 levels, v1.0.
+*Record a run. It becomes your teammate.* A robot puzzle-platformer for OpenGame Game Jam #1 (Platformer track). 20 levels, v1.0.1.
 
 - Node 18+ to build (`npm run solve` and `scripts/difficulty.ts` need Node 22.6+ for `--experimental-strip-types`; the smoke test needs Node 20+).
 - `npm install` · `npm run dev` (play locally) · `npm run build` (static build in `dist/`, `index.html` at root, relative asset paths)
