@@ -3,7 +3,7 @@ import { Sim, T, BW, BH, type SimEvent } from './sim';
 import { C, rr, glow, gear, drawBot, renderTiles } from './draw';
 import { initAudio, sfx, toggleMusic, isMusicOn, applyVolumes, setHostMuted, sfxTimerTick, sfxButton, sfxShatter } from './audio';
 import { settings, saveSettings } from './settings';
-import { loadSave, SAVE_KEY, SAVE_KEY_V1, type Best, type Save } from './save';
+import { loadSave, mergeSave, SAVE_KEY, SAVE_KEY_V1, type Best, type Save } from './save';
 
 // ---------- canvas & sizing ----------
 const cv = document.getElementById('game') as HTMLCanvasElement;
@@ -26,8 +26,11 @@ resize();
 
 // ---------- save ----------
 let save: Save = { v: 2, unlocked: 1, best: {} };
-try { save = loadSave(LEVELS.map((l) => l.name), localStorage.getItem(SAVE_KEY), localStorage.getItem(SAVE_KEY_V1)); } catch { /* storage may be blocked */ }
-const persist = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch { /* ignore */ } };
+const readSave = () => loadSave(LEVELS.map((l) => l.name), localStorage.getItem(SAVE_KEY), localStorage.getItem(SAVE_KEY_V1));
+try { save = readSave(); } catch { /* storage may be blocked */ }
+// the game may be open in two tabs: merge what the other tab stored instead of overwriting it with older progress
+const persist = () => { try { save = mergeSave(save, readSave()); localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch { /* ignore */ } };
+window.addEventListener('storage', (e) => { if (e.key === SAVE_KEY) try { save = mergeSave(save, readSave()); } catch { /* ignore */ } });
 const bestOf = (i: number) => save.best[LEVELS[i].name];
 
 // ---------- input ----------
@@ -182,6 +185,7 @@ function startLevel(i: number) {
   playback = null; bits.length = 0;
   levelIndex = i; sim = new Sim(LEVELS[i]);
   screen = 'play'; levelIntro = 2.2; tileCacheKey = ''; parts.length = 0;
+  toastT = 0; // a toast from the previous level (TAKE 1 RECORDED, OUT OF TAPE) does not belong to this one
   jumpQueued = false;
 }
 // PLAY / SPACE on the title: a new player starts at test 1, a returning one continues at the furthest unlocked test
@@ -617,9 +621,10 @@ function renderSelect() {
     const locked = i >= save.unlocked;
     const hover = mouse.x >= x && mouse.x <= x + w && mouse.y >= y && mouse.y <= y + h;
     const on = (hover || i === selIndex) && !locked;
+    const lockedSel = locked && i === selIndex; // the keyboard cursor stays visible on a locked card
     rr(ctx, x, y, w, h, 10 * u);
     ctx.fillStyle = locked ? 'rgba(15,20,40,0.6)' : on ? 'rgba(79,243,255,0.14)' : 'rgba(20,30,60,0.8)'; ctx.fill();
-    ctx.strokeStyle = on ? C.cyan : locked ? 'rgba(122,136,179,0.25)' : 'rgba(79,243,255,0.3)'; ctx.lineWidth = on ? 2 : 1.2; ctx.stroke();
+    ctx.strokeStyle = on ? C.cyan : lockedSel ? 'rgba(122,136,179,0.8)' : locked ? 'rgba(122,136,179,0.25)' : 'rgba(79,243,255,0.3)'; ctx.lineWidth = on || lockedSel ? 2 : 1.2; ctx.stroke();
     text(String(i + 1).padStart(2, '0'), x + 16 * u, y + 28 * u, 28 * u, locked ? '#3a4466' : C.cyan);
     text(locked ? 'LOCKED' : L.name, x + 16 * u, y + 66 * u, 13 * u, locked ? '#3a4466' : C.white);
     const g = bestOf(i)?.gears ?? 0;

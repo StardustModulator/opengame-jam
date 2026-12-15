@@ -27,3 +27,12 @@ export function loadSave(names: string[], raw2: string | null, raw1: string | nu
   out.unlocked = Math.max(1, Math.min(names.length, Math.floor(out.unlocked)));
   return out;
 }
+/** Pure: combine two saves of the same player (two tabs), keeping the best of each. Never loses progress. */
+export function mergeSave(a: Save, b: Save): Save {
+  const best: Record<string, Best> = { ...a.best };
+  for (const [k, v] of Object.entries(b.best)) {
+    const p = best[k];
+    best[k] = p ? { gears: Math.max(p.gears, v.gears), time: Math.min(p.time, v.time), takes: Math.min(p.takes, v.takes) } : v;
+  }
+  return { v: 2, unlocked: Math.max(a.unlocked, b.unlocked), best };
+}

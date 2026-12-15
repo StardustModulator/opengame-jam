@@ -284,6 +284,38 @@ await phase('first-time-ux', async (page) => {
   await page.keyboard.press('Enter'); check(await screen(page) === 'select', 'ENTER on the end screen');
 }, { init: TEXT_SPY });
 
+// 7a2. (third pass) two tabs, stale toast, keyboard cursor on a locked level card
+const STROKE_SPY = () => {
+  window.__strokes = [];
+  const f = CanvasRenderingContext2D.prototype.stroke;
+  CanvasRenderingContext2D.prototype.stroke = function (...a) { if (window.__strokes.length > 4000) window.__strokes.splice(0, 2000); window.__strokes.push(`${this.strokeStyle}|${this.lineWidth}`); return f.apply(this, a); };
+};
+await phase('tabs-toast-select', async (page, context) => {
+  // a toast from the previous level is not carried into the next one
+  await T(page, () => window.__teach.startLevel(1)); await sleep(100);
+  await page.keyboard.down('KeyD'); await sleep(200); await page.keyboard.up('KeyD'); await page.keyboard.press('KeyR');
+  check(await T(page, () => window.__teach.toast) === 'TAKE 1 RECORDED', 'commit toast');
+  await page.keyboard.press('Escape'); await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter');
+  check(await screen(page) === 'select', 'pause LEVEL SELECT'); await page.keyboard.press('Enter');
+  check(await T(page, () => window.__teach.sim.def.name === 'BOOT SEQUENCE' && window.__teach.toast === ''), `stale toast on the next level: "${await T(page, () => window.__teach.toast)}"`);
+  // keyboard cursor on a locked card is still drawn (it used to vanish)
+  await T(page, () => window.__teach.startLevel(-1)); await frames(page, 2);
+  await page.keyboard.press('ArrowRight'); await T(page, () => { window.__strokes.length = 0; }); await frames(page, 2);
+  check(await T(page, () => window.__strokes.includes('rgba(122, 136, 179, 0.8)|2')), 'no cursor outline on the selected locked card');
+  await page.keyboard.press('Enter'); check(await screen(page) === 'select', 'a locked card started');
+  // two tabs: the second tab's (older) progress must not overwrite the first tab's newer progress
+  const p2 = await context.newPage();
+  await p2.goto(url); await p2.waitForFunction(() => window.__teach?.screen === 'title');
+  await playToDock(page, 'BOOT SEQUENCE'); await playToDock(page, 'HOLD');
+  await playToDock(p2, 'BOOT SEQUENCE');
+  const stored = JSON.parse(await T(page, () => localStorage.getItem('teachmode.save.v2')));
+  check(stored.unlocked >= 3 && stored.best.HOLD, `second tab overwrote the first tab's progress: ${JSON.stringify(stored)}`);
+  // the first tab picks up the other tab's save (storage event)
+  check(await T(page, () => window.__teach.unlocked) >= 3, 'first tab lost its unlock');
+  check(await p2.evaluate(() => window.__teach.unlocked) >= 3, 'second tab did not merge the first tab\'s unlocks');
+  await p2.close();
+}, { init: STROKE_SPY });
+
 // 7b. (v1.0.2) keyboard layouts: movement stays physical (e.code), letter commands follow the printed key (e.key)
 await phase('keyboard-layouts', async (page) => {
   const key = (code, k) => T(page, ([c, kk]) => { for (const type of ['keydown', 'keyup']) window.dispatchEvent(new KeyboardEvent(type, { code: c, key: kk, bubbles: true })); }, [code, k]);
