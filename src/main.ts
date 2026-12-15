@@ -13,8 +13,10 @@ let view = { s: 1, ox: 0, oy: 0 };
 let tileCache: HTMLCanvasElement | null = null;
 let frontCache: HTMLCanvasElement | null = null;
 let tileCacheKey = '';
+let lastRawDpr = 0;
 function resize() {
   dpr = Math.min(2, window.devicePixelRatio || 1);
+  lastRawDpr = window.devicePixelRatio || 1;
   cw = window.innerWidth; ch = window.innerHeight;
   cv.width = Math.round(cw * dpr); cv.height = Math.round(ch * dpr);
   tileCacheKey = '';
@@ -37,19 +39,27 @@ let setIndex = 0;
 let screen: Screen = 'title';
 let selIndex = 0, menuIndex = 0;
 let mouse = { x: -1, y: -1 };
-interface Btn { x: number; y: number; w: number; h: number; act: () => void; }
+interface Btn { x: number; y: number; w: number; h: number; act: () => void; label?: string; }
 let buttons: Btn[] = [];
 
 const JUMP = ['Space', 'KeyW', 'ArrowUp'];
+// Space/arrows would scroll a host page; Tab would move focus off the canvas (keys then stop reaching the game);
+// Backspace is undo and must never navigate.
+const NO_DEFAULT = ['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab', 'Backspace'];
+const releaseAll = () => { held.clear(); jumpQueued = false; };
 window.addEventListener('keydown', (e) => {
+  // browser/OS shortcuts (Ctrl+R, Cmd+W, Alt+Tab...) are not game input; on macOS the letter's keyup never
+  // arrives while Cmd is held, so holding it would leave the robot running
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
   initAudio();
-  if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+  if (NO_DEFAULT.includes(e.code)) e.preventDefault();
   if (e.repeat) return;
   held.add(e.code);
   onKey(e.code);
 });
-window.addEventListener('keyup', (e) => held.delete(e.code));
-window.addEventListener('blur', () => held.clear());
+window.addEventListener('keyup', (e) => { held.delete(e.code); if (e.key === 'Meta' || e.key === 'OS') releaseAll(); });
+window.addEventListener('blur', releaseAll);
+document.addEventListener('visibilitychange', () => { if (document.hidden) releaseAll(); });
 cv.addEventListener('mousemove', (e) => { mouse = { x: e.clientX, y: e.clientY }; });
 cv.addEventListener('mousedown', (e) => {
   initAudio(); cv.focus();
@@ -60,7 +70,7 @@ cv.addEventListener('mousedown', (e) => {
 function onKey(code: string) {
   if (code === 'KeyM') { toggleMusic(); return; }
   if (screen === 'title') {
-    if (code === 'Space' || code === 'Enter') { sfx.boot(); startLevel(!bestOf(0) ? 0 : -1); }
+    if (code === 'Space' || code === 'Enter') playFromTitle();
     else if (code === 'KeyL' || code === 'Tab') goSelect();
     return;
   }
@@ -87,7 +97,7 @@ function onKey(code: string) {
   }
   if (screen === 'pause') {
     const n = pauseItems().length;
-    if (code === 'Escape') screen = 'play';
+    if (code === 'Escape' || code === 'KeyP') screen = 'play';
     else if (code === 'ArrowDown' || code === 'KeyS') { menuIndex = (menuIndex + 1) % n; sfx.ui(); }
     else if (code === 'ArrowUp' || code === 'KeyW') { menuIndex = (menuIndex + n - 1) % n; sfx.ui(); }
     else if (code === 'Enter' || code === 'Space') pauseItems()[menuIndex].act();
@@ -106,8 +116,10 @@ function onKey(code: string) {
       if (sim.status !== 'play') return;
       if (sim.commitTake()) { sfx.commit(); flash = 1; shake = Math.max(shake, 4); toast(`TAKE ${sim.takes.length} RECORDED`); }
       else { sfx.deny(); toast(sim.def.tapes === 0 ? 'NO TAPE IN THIS LEVEL' : sim.takes.length >= sim.def.tapes ? 'OUT OF TAPE — Z TO UNDO' : 'MOVE FIRST, THEN RECORD'); }
-    } else if (code === 'KeyZ' || code === 'Backspace') { if (sim.undoTake()) { sfx.undo(); toast('TAKE ERASED'); } else sfx.deny(); }
-    else if (code === 'Enter') { sim.restart(); sfx.ui(); }
+    } else if (code === 'KeyZ' || code === 'Backspace') {
+      if (sim.status === 'won') return; // docked: the result screen is coming, Z/ENTER must not cancel it
+      if (sim.undoTake()) { sfx.undo(); toast('TAKE ERASED'); } else sfx.deny();
+    } else if (code === 'Enter') { if (sim.status !== 'won') { sim.restart(); sfx.ui(); } }
     else if (code === 'Escape' || code === 'KeyP') { screen = 'pause'; menuIndex = 0; }
   }
 }
@@ -119,7 +131,7 @@ let playback: { ops: Op[]; i: number } | null = null;
 let levelIndex = 0;
 let deathFlash = 0;
 let time = 0, shake = 0, flash = 0, levelIntro = 0, wonTimer = 0, winDelay = 0;
-let toastText = '', toastT = 0;
+let toastText = '', toastT = 0, timerTicks = 0;
 let lastResult: Best & { newBest: boolean } = { gears: 0, time: 0, takes: 0, newBest: false };
 const toast = (s: string) => { toastText = s; toastT = 1.6; };
 
@@ -148,6 +160,8 @@ function startLevel(i: number) {
   screen = 'play'; levelIntro = 2.2; tileCacheKey = ''; parts.length = 0;
   jumpQueued = false;
 }
+// PLAY / SPACE on the title: a new player starts at test 1, a returning one continues at the furthest unlocked test
+function playFromTitle() { sfx.boot(); startLevel(bestOf(0) ? Math.min(save.unlocked, LEVELS.length) - 1 : 0); }
 function goSelect() { screen = 'select'; selIndex = Math.min(save.unlocked - 1, LEVELS.length - 1); }
 function nextLevel() { if (levelIndex + 1 < LEVELS.length) startLevel(levelIndex + 1); else screen = 'end'; }
 function pauseItems() {
@@ -205,6 +219,8 @@ function onWin(x: number, y: number) {
 const DT = 1 / 60;
 let acc = 0, last = performance.now();
 function frame(now: number) {
+  // devicePixelRatio can change without a resize event (window dragged to another monitor)
+  if ((window.devicePixelRatio || 1) !== lastRawDpr || window.innerWidth !== cw || window.innerHeight !== ch) resize();
   const dt = Math.min(0.1, (now - last) / 1000); last = now;
   acc += dt; time += dt;
   while (acc >= DT) { tick(); acc -= DT; }
@@ -244,7 +260,9 @@ function tick() {
   }
   shake *= 0.85; flash *= 0.88; deathFlash *= 0.85;
   updateDebris();
-  if (screen === 'play' && sim) for (let c = 0; c < 2; c++) { const tm = sim.timers[c]; if (tm > 0 && tm < 60 && tm % 10 === 0) sfxTimerTick(); } if (toastT > 0) toastT -= DT;
+  // timers are frozen while dead/docked: ticking only in 'play' avoids a 60 Hz buzz on the frozen value
+  if (screen === 'play' && sim && sim.status === 'play') for (let c = 0; c < 2; c++) { const tm = sim.timers[c]; if (tm > 0 && tm < 60 && tm % 10 === 0) { sfxTimerTick(); timerTicks++; } }
+  if (toastT > 0) toastT -= DT;
 }
 
 // ---------- render ----------
@@ -306,7 +324,7 @@ function button(label: string, x: number, y: number, w: number, h: number, act: 
   ctx.fillStyle = on ? 'rgba(79,243,255,0.16)' : 'rgba(20,30,60,0.75)'; ctx.fill();
   ctx.strokeStyle = on ? C.cyan : 'rgba(79,243,255,0.35)'; ctx.lineWidth = 1.5; ctx.stroke();
   text(label, x + w / 2, y + h / 2 + 1, 16 * ui, on ? C.white : C.dim, 'center');
-  buttons.push({ x, y, w, h, act });
+  buttons.push({ x, y, w, h, act, label });
 }
 
 function renderLevel(s: Sim) {
@@ -500,7 +518,7 @@ function renderTitle() {
   ctx.restore();
   text('Record a run. It becomes your teammate.', cx, cy + 74 * ui, 22 * ui, C.amber, 'center', SANS, '600');
   // factory scene: lamp cones, robot arms, belt, parade of SERVO + echoes
-  const gy = cy + 190 * ui, sc = 2.4 * ui;
+  const gy = cy + 232 * ui, sc = 2.4 * ui; // low enough that jumping echoes (and their T labels) clear the tagline
   ctx.save(); ctx.translate(cx, gy); ctx.scale(sc, sc);
   for (const lx of [-150, 0, 150]) {
     const g = ctx.createLinearGradient(0, -200, 0, 0);
@@ -543,7 +561,7 @@ function renderTitle() {
   }
   ctx.restore();
   const by = ch * 0.78, bw = 220 * ui, bh = 48 * ui;
-  button('PLAY', cx - bw * 1.5 - 16 * ui, by, bw, bh, () => { sfx.boot(); startLevel(bestOf(0) ? Math.min(save.unlocked, LEVELS.length) - 1 : 0); });
+  button('PLAY', cx - bw * 1.5 - 16 * ui, by, bw, bh, playFromTitle);
   button('LEVELS', cx - bw / 2, by, bw, bh, goSelect);
   button('SETTINGS', cx + bw / 2 + 16 * ui, by, bw, bh, () => openSettings('title'));
   text('SPACE to start · L for levels · M music', cx, by + bh + 30 * ui, 13 * ui, C.dim, 'center');
@@ -576,7 +594,7 @@ function renderSelect() {
       ctx.fillStyle = k < g ? C.amber : 'rgba(122,136,179,0.25)';
       gear(ctx, x + 26 * u + k * 30 * u, y + 102 * u, 10 * u, 8, time * (k < g ? 0.8 : 0)); ctx.fill('evenodd');
     }
-    if (!locked) buttons.push({ x, y, w, h, act: () => startLevel(i) });
+    if (!locked) buttons.push({ x, y, w, h, act: () => startLevel(i), label: `CARD ${i + 1}` });
   });
   button('BACK', cw / 2 - 90 * ui, ch - 110 * ui, 180 * ui, 44 * ui, () => { screen = 'title'; });
 }
@@ -775,11 +793,11 @@ function renderSettings() {
     if (it.value) {
       text(it.label, bx + 18 * ui, by + bh / 2 + 1, 15 * ui, on ? C.white : C.dim, 'left');
       text(`◀ ${it.value} ▶`, bx + bw - 18 * ui, by + bh / 2 + 1, 15 * ui, C.amber, 'right');
-      buttons.push({ x: bx, y: by, w: bw / 2, h: bh, act: () => { setIndex = i; it.adj(-1); } });
-      buttons.push({ x: bx + bw / 2, y: by, w: bw / 2, h: bh, act: () => { setIndex = i; it.adj(1); } });
+      buttons.push({ x: bx, y: by, w: bw / 2, h: bh, act: () => { setIndex = i; it.adj(-1); }, label: `${it.label} -` });
+      buttons.push({ x: bx + bw / 2, y: by, w: bw / 2, h: bh, act: () => { setIndex = i; it.adj(1); }, label: `${it.label} +` });
     } else {
       text(it.label, bx + bw / 2, by + bh / 2 + 1, 15 * ui, on ? C.white : C.dim, 'center');
-      buttons.push({ x: bx, y: by, w: bw, h: bh, act: () => it.adj(1) });
+      buttons.push({ x: bx, y: by, w: bw, h: bh, act: () => it.adj(1), label: it.label });
     }
   });
   text('←/→ change · ↑/↓ select · ESC back', cw / 2, y + (100 + items.length * 58) * ui, 12 * ui, C.dim, 'center');
@@ -822,6 +840,14 @@ requestAnimationFrame(() => requestAnimationFrame(() => { try { og()?.ready?.();
   get levelCount() { return LEVELS.length; },
   get selectRects() { return selectRects; },
   get unlocked() { return save.unlocked; },
+  get held() { return [...held]; },
+  get timerTicks() { return timerTicks; },
+  get toast() { return toastT > 0 ? toastText : ''; },
+  get buttons() { return buttons.map((b) => ({ x: b.x, y: b.y, w: b.w, h: b.h, label: b.label ?? '' })); },
+  get settings() { return { ...settings }; },
+  get best() { return JSON.parse(JSON.stringify(save.best)); },
+  get counts() { return { parts: parts.length, bits: bits.length, takes: sim?.takes.length ?? 0 }; },
+  get canvas() { return { w: cv.width, h: cv.height, cw, ch, dpr }; },
 };
 
 requestAnimationFrame((n) => { last = n; frame(n); });

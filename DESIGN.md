@@ -34,7 +34,7 @@ You are SERVO, a tiny factory robot in **teach mode**: every run you record can 
 ## Mechanics added in v0.2
 - **Conveyor belts** (`<` `>`): push the robot 1.5 px/tick; echoes ignore them (they replay positions).
 - **Lifts**: either timed (ping-pong on a fixed period, so they rewind exactly with every take) or powered by a plate channel. You ride lifts; echoes that rode a lift replay that ride, so you can stand on an echo's head while it rides (PIGGYBACK).
-- **One-shot timer buttons** (`c` `d`): a fresh press powers the channel for `timer` ticks (2.5 s). A frozen echo sitting on one fires it only once, so timing the echo is the puzzle (ONE-SHOT, DOUBLE TAP, RUSH HOUR).
+- **One-shot timer buttons** (`c` `d`): a fresh press powers the channel for `timer` ticks (2.5 s; 3.5 s in RUSH HOUR since v1.0). A frozen echo sitting on one fires it only once, so timing the echo is the puzzle (ONE-SHOT, DOUBLE TAP, RUSH HOUR).
 - **Horizontal lasers** across a shaft (SHAFT).
 
 ## Level list (20, difficulty curve)
@@ -67,7 +67,8 @@ Every level is checked by `npm run solve`: a scripted solver finishes it, its ex
 
 ## Controls
 - Move: A/D or ←/→. Jump: Space, W or ↑ (variable height, coyote time, jump buffer).
-- R commit take · Z undo take · Enter restart · Esc pause/menu · M mute music.
+- R commit take · Z or Backspace undo take · Enter restart · Esc or P pause/menu · M music on/off.
+- Title: Space/Enter start, L or Tab level select. After docking: Enter next, R retry, Esc level select.
 - Mouse: click menus, level select, pause and settings.
 - Settings: volume, music volume, screen shake (off/low/full), reduced flashing.
 
@@ -79,7 +80,7 @@ Every level is checked by `npm run solve`: a scripted solver finishes it, its ex
 ## Sound
 - All WebAudio synthesis at runtime: jump blip, land thud, record "tape click + rising chirp", door servo whirr, laser hum, death crunch, dock chime arpeggio; a procedural minor-key synth loop for music.
 
-## Scope plan
+## Scope plan (original plan; v0.2–v0.9 shipped on 5 Dec, v1.0 on 11 Dec — see PROGRESS.md)
 - v0.1 (this run): engine, 10 levels, title, level select, save, sound, juice, smoke test.
 - v0.2: 16–20 levels, moving platforms/lifts, level intro cards, par polish, `og:ready` signal, settings.
 - v0.3: playtest balancing, final art pass, trailer capture, submission.

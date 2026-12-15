@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { Sim } from '../src/sim.ts';
 import { LEVELS } from '../src/levels.ts';
 import { loadSave } from '../src/save.ts';
+import { cleanSettings } from '../src/settings.ts';
 const sol = JSON.parse(readFileSync(new URL('./solutions.json', import.meta.url), 'utf8'));
 let bad = 0;
 LEVELS.forEach((L, i) => {
@@ -45,5 +46,12 @@ const c = loadSave(names, '{not json', null);
 if (c.unlocked !== 1 || Object.keys(c.best).length) fail('corrupt save not reset');
 const v2 = loadSave(names, JSON.stringify({ v: 2, unlocked: 999, best: { 'NO SUCH LEVEL': { gears: 3, time: 1, takes: 0 }, HOLD: { gears: 9, time: 1, takes: 0 } } }), null);
 if (v2.unlocked !== names.length || Object.keys(v2.best).length) fail('v2 save: bad entries not filtered / unlocked not clamped');
+// settings: corrupt / foreign values fall back to defaults (a non-finite volume used to break WebAudio)
+const D = { volume: 0.8, music: 0.6, shake: 1, reducedFlash: false, musicOn: true };
+const cs = cleanSettings({ volume: 'loud', music: 7, shake: 9, reducedFlash: 'yes', musicOn: 0, x: 1 }, D);
+if (JSON.stringify(cs) !== JSON.stringify({ volume: 0.8, music: 1, shake: 1, reducedFlash: false, musicOn: true })) fail(`settings not sanitised: ${JSON.stringify(cs)}`);
+for (const o of [null, 5, 'x', [], { volume: NaN }, { volume: -3 }]) { const r = cleanSettings(o, D); if (!(r.volume >= 0 && r.volume <= 1) || ![0, 0.5, 1].includes(r.shake)) fail(`settings ${JSON.stringify(o)} -> ${JSON.stringify(r)}`); }
+const ok = cleanSettings({ volume: 0.3, music: 0, shake: 0.5, reducedFlash: true, musicOn: false }, D);
+if (ok.volume !== 0.3 || ok.music !== 0 || ok.shake !== 0.5 || !ok.reducedFlash || ok.musicOn) fail('valid settings not kept');
 console.log(bad ? `${bad} problem(s)` : `all ${LEVELS.length} levels: 3 gears; softlock + save-migration checks passed`);
 process.exit(bad ? 1 : 0);
