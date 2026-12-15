@@ -306,6 +306,8 @@ await phase('window-sizes', async (page) => {
     play: async () => T(page, () => window.__teach.startLevel(19)),
     pause: async () => { await T(page, () => window.__teach.startLevel(19)); await page.keyboard.press('Escape'); },
     settings: async () => { await T(page, () => window.__teach.startLevel(19)); await page.keyboard.press('Escape'); await page.keyboard.press('ArrowUp'); await page.keyboard.press('Enter'); },
+    won: async () => { await T(page, () => { window.__teach.startLevel(19); window.__teach.sim.status = 'won'; }); await page.waitForFunction(() => window.__teach.screen === 'won'); await sleep(900); },
+    end: async () => { await page.keyboard.press('Enter'); check(await screen(page) === 'end', 'FINISH did not open the end screen'); },
   };
   for (const [w, h] of SIZES) {
     await page.setViewportSize({ width: w, height: h }); await frames(page, 3);
