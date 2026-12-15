@@ -1,6 +1,6 @@
 # OpenGame Game Jam #1 — rules digest
 
-Fetched 5 Dec 2026 (IST), re-checked 15 Dec 2026 (IST). The official rules win over this summary and over the jam page / docs when they disagree.
+Fetched 5 Dec 2026 (IST), re-checked 15 Dec 2026 (IST) twice (morning and the v1.0.2 docs QA pass: the rules page still says last updated 13 Dec 2026, no changes since). The official rules win over this summary and over the jam page / docs when they disagree.
 
 Sources:
 - Official rules: https://opengame.io/rules (last updated **13 Dec 2026**; was 16 Nov 2026 on 5 Dec. The rules version shown when you submit is recorded with the entry.)
@@ -15,7 +15,7 @@ Sources:
   - Rules: an entry is on time only if its **upload finished** before close; an upload still running at close is late. The version judged must have gone live no later than 24 h after close.
   - Docs: the deploy must *begin* before close, and there is 1 day after close to confirm and publish it.
   - Jam page: no new versions or entries after close; the latest version published at the deadline is judged.
-  - → **Have the deploy uploaded and published before close.** (Our upload is ~72 KB, so it finishes in seconds.)
+  - → **Have the deploy uploaded and published before close.** (Our upload is 2 files, ~61 KB, so it finishes in seconds.)
 - Winners: announced **11 Jan 2027** (was 30 Dec 2026 on 5 Dec), subject to winner checks. Winners have 14 days to reply after being emailed (eligibility declaration, W-8BEN for non-US, payment details).
 - Our internal target: submit by **Wed 16 Dec** to leave margin for review (limits: 5 reviews per UTC day, 5 deploys in any 24 h, 10 playtest runs in any 24 h).
 
@@ -45,7 +45,7 @@ Crowding (third-party, 1–4 Dec): Puzzle & casual 17–18% (most crowded), Shoo
 - Only a **complete game** can win: "short or simple" is OK but must be cohesive, polished, with a clear objective or replayable loop. Not a prototype/tech demo, "not one-shot generations".
 
 ## Submission format & technical requirements
-- Static files only, `index.html` at the root of the build folder (keep `index.html` itself uncompressed). Deployed with the OpenGame CLI: `npm i -g @opengamehq/cli` (Node 18.17+), `opengame setup`, `opengame deploy . --wait` (`opengame status --watch` to follow review), then publish on the deploy page or `opengame publish --track <track> --models <models>`. Do **not** use `opengame submit` after a deploy was sent to review (prints `jam_answers_unused`, enters nothing). `opengame jams <slug>` lists the tracks, models and sponsor tracks.
+- Static files only, `index.html` at the root of the build folder (keep `index.html` itself uncompressed). Deployed with the OpenGame CLI: `npm i -g @opengamehq/cli` (Node 18.17+), `opengame setup`, `opengame deploy . --wait` (`opengame status --watch` to follow review), then publish on the deploy page or `opengame publish --track <track> --models <models>`. Do **not** use `opengame submit` after a deploy was sent to review (prints `jam_answers_unused`, enters nothing). `opengame jams <slug>` lists the tracks, models and sponsor tracks. (`opengame deploy --publish` also exists and takes the same flags; we do not use it, Shiva publishes from the deploy page.)
 - Desktop browser, fully playable with **mouse and keyboard**; no mobile/touch-only.
 - No download, **no login**, no key/invite code, free to play, no payments/tips/donations, no crypto/mining, **no ads, portal SDKs (Poki, CrazyGames), ad pixels or session recording**; no API key inside the build, no encrypted packs.
 - Network: external APIs, servers, scripts, fonts and media are allowed (plus `https://api.opengame.gg` for scores), but the game is reviewed offline and must still draw its first frame when they are out of reach. Ours makes no network requests at all.
