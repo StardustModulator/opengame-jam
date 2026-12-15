@@ -203,7 +203,13 @@ export class Sim {
     // ride the echo or lift we stand on
     if (p.groundEcho >= 0 && p.groundEcho < this.takes.length) {
       const a = this.echoPos(p.groundEcho, this.t - 1), b = this.echoPos(p.groundEcho, this.t);
-      p.x += b.x - a.x; p.y += b.y - a.y;
+      // the rider is carried, but never into a wall (the echo's own path is wall-free, the rider's need not be)
+      const dx = b.x - a.x;
+      p.x += dx; p.y += b.y - a.y;
+      if (dx) this.collideX(dx);
+      // an echo rising under a ceiling slides through the rider instead of pushing it into the ceiling
+      const ceil = this.ceilingAt(p.y);
+      if (ceil !== null) { p.y = ceil; p.groundEcho = -1; }
     } else if (p.groundLift >= 0) {
       const l = this.lifts[p.groundLift];
       p.x += l.x - l.px; p.y = l.y - BH;
@@ -281,6 +287,13 @@ export class Sim {
     this.updateChannels();
   }
 
+  /** If the robot's head at height `y` would be inside a solid tile, the y just below that tile; else null. */
+  private ceilingAt(y: number): number | null {
+    const p = this.p, ty = Math.floor(y / T);
+    for (let tx = Math.floor((p.x + 0.01) / T); tx <= Math.floor((p.x + BW - 0.01) / T); tx++) if (this.solidAt(tx, ty)) return (ty + 1) * T;
+    return null;
+  }
+
   private collideX(dirOverride = 0) {
     const p = this.p;
     const vx = dirOverride || p.vx;
@@ -309,7 +322,7 @@ export class Sim {
       // echoes are solid from above
       for (let i = 0; i < this.takes.length; i++) {
         const e = this.echoPos(i);
-        if (p.x + BW > e.x + 2 && p.x < e.x + BW - 2 && prevBottom <= e.y + 4 && p.y + BH >= e.y) {
+        if (p.x + BW > e.x + 2 && p.x < e.x + BW - 2 && prevBottom <= e.y + 4 && p.y + BH >= e.y && this.ceilingAt(e.y - BH) === null) {
           if (!p.onGround || e.y - BH < p.y) { p.y = e.y - BH; p.vy = 0; p.onGround = true; p.groundEcho = i; }
         }
       }
