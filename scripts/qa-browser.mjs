@@ -7,7 +7,7 @@ import { readFileSync, mkdirSync } from 'node:fs';
 import { serve } from './serve.mjs';
 
 const sol = JSON.parse(readFileSync(new URL('./solutions.json', import.meta.url), 'utf8'));
-const PORT = 4318, ORIGIN = `http://127.0.0.1:${PORT}`, url = `${ORIGIN}/index.html`;
+const PORT = +(process.env.QA_PORT ?? 4318), ORIGIN = `http://127.0.0.1:${PORT}`, url = `${ORIGIN}/index.html`;
 const server = serve(PORT);
 const SHOTS = process.env.QA_SHOTS ? '/tmp/teachmode-qa/' : '';
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
@@ -209,6 +209,147 @@ await phase('menus-keyboard-mouse', async (page) => {
   await page.keyboard.down('Control'); await page.keyboard.press('KeyZ'); await page.keyboard.up('Control');
   await page.keyboard.press('KeyR'); await page.keyboard.down('Control'); await page.keyboard.press('KeyZ'); await page.keyboard.up('Control');
   check(await T(page, () => window.__teach.sim.takes.length) === 1, 'Ctrl+Z acted as undo');
+});
+
+// 7b. (v1.0.2) keyboard layouts: movement stays physical (e.code), letter commands follow the printed key (e.key)
+await phase('keyboard-layouts', async (page) => {
+  const key = (code, k) => T(page, ([c, kk]) => { for (const type of ['keydown', 'keyup']) window.dispatchEvent(new KeyboardEvent(type, { code: c, key: kk, bubbles: true })); }, [code, k]);
+  const takes = () => T(page, () => window.__teach.sim.takes.length);
+  const record = async () => { await page.keyboard.down('ArrowRight'); await sleep(250); await page.keyboard.up('ArrowRight'); await key('KeyR', 'r'); };
+  await T(page, () => window.__teach.startLevel(window.__teach.levelIndexOf('HOLD'))); await sleep(100);
+  await record(); check(await takes() === 1, 'R did not commit');
+  await key('KeyY', 'z'); check(await takes() === 0, 'QWERTZ: the Z key (code KeyY) did not undo');
+  await record(); check(await takes() === 1, 'R did not commit (2)');
+  await key('KeyZ', 'y'); check(await takes() === 0, 'QWERTZ: the physical Z position (code KeyZ, prints y) no longer undoes');
+  // AZERTY: the printed Z sits on the physical W (jump) key: it must stay jump (ZQSD movement), not undo
+  await record(); await sleep(100);
+  const y0 = await T(page, () => window.__teach.sim.p.y);
+  await key('KeyW', 'z'); await sleep(120);
+  check(await takes() === 1, 'AZERTY: the Z key (code KeyW) undid instead of jumping');
+  check(await T(page, () => window.__teach.sim.p.y) < y0 - 1, 'AZERTY: the Z key (code KeyW) did not jump');
+  const m0 = (await T(page, () => window.__teach.settings)).musicOn;
+  await key('Semicolon', 'm'); check((await T(page, () => window.__teach.settings)).musicOn === !m0, 'AZERTY: the M key (code Semicolon) did not toggle music');
+  await key('Semicolon', 'm');
+  // Caps Lock / Shift (upper-case key) and a non-Latin layout (Russian: KeyR prints к) still work
+  await T(page, () => window.__teach.startLevel(window.__teach.levelIndexOf('HOLD'))); await sleep(100);
+  await page.keyboard.down('ArrowRight'); await sleep(250); await page.keyboard.up('ArrowRight');
+  await key('KeyR', 'R'); check(await takes() === 1, 'Caps Lock R did not commit');
+  await key('KeyZ', 'я'); check(await takes() === 0, 'Russian layout: KeyZ did not undo');
+  await key('KeyP', 'з'); check(await screen(page) === 'pause', 'Russian layout: KeyP did not pause');
+  await key('Escape', 'Escape');
+  await key('NumpadEnter', 'Enter'); check(await T(page, () => window.__teach.sim.t) < 10, 'numpad Enter did not restart');
+});
+
+// 7c. (v1.0.2) mouse: only the primary button presses buttons; a second click before the next frame hits nothing stale
+await phase('mouse-buttons', async (page) => {
+  await frames(page, 2);
+  const b = (await T(page, () => window.__teach.buttons)).find((q) => q.label === 'SETTINGS');
+  await page.mouse.click(b.x + b.w / 2, b.y + b.h / 2, { button: 'right' }); await sleep(100);
+  check(await screen(page) === 'title', 'right-click pressed SETTINGS');
+  await page.mouse.click(b.x + b.w / 2, b.y + b.h / 2, { button: 'middle' }); await sleep(100);
+  check(await screen(page) === 'title', 'middle-click pressed SETTINGS');
+  // double-click on NEXT with both presses before the next render (a slow frame): exactly one level forward
+  await T(page, () => { localStorage.setItem('teachmode.save.v2', JSON.stringify({ v: 2, unlocked: 20, best: {} })); });
+  await page.reload(); await page.waitForFunction(() => window.__teach?.screen === 'title');
+  await T(page, () => { window.__teach.startLevel(2); window.__teach.sim.status = 'won'; });
+  await page.waitForFunction(() => window.__teach.screen === 'won'); await frames(page, 2);
+  const n = (await T(page, () => window.__teach.buttons)).find((q) => q.label === 'NEXT ▶');
+  await T(page, (q) => { const cv = document.getElementById('game'); for (let i = 0; i < 2; i++) cv.dispatchEvent(new MouseEvent('mousedown', { clientX: q.x + q.w / 2, clientY: q.y + q.h / 2, button: 0, detail: i + 1, bubbles: true })); }, n);
+  check(await T(page, () => window.__teach.sim.def.name) === 'STACK', `double-click on NEXT skipped to ${await T(page, () => window.__teach.sim.def.name)}`);
+  // a real double-click on NEXT and on pause LEVEL SELECT also does one thing only
+  await T(page, () => { window.__teach.startLevel(2); window.__teach.sim.status = 'won'; });
+  await page.waitForFunction(() => window.__teach.screen === 'won'); await frames(page, 2);
+  await page.mouse.dblclick(n.x + n.w / 2, n.y + n.h / 2); await sleep(150);
+  check(await T(page, () => window.__teach.screen === 'play' && window.__teach.sim.def.name === 'STACK'), 'real double-click on NEXT skipped a level');
+  await page.keyboard.press('Escape'); await frames(page, 2);
+  const ls = (await T(page, () => window.__teach.buttons)).find((q) => q.label === 'LEVEL SELECT');
+  await page.mouse.dblclick(ls.x + ls.w / 2, ls.y + ls.h / 2); await sleep(150);
+  check(await screen(page) === 'select', `double-click on LEVEL SELECT ended on ${await screen(page)}`);
+  await T(page, () => localStorage.clear());
+});
+
+// 7d. (v1.0.2) audio nodes: music off builds no silent notes; one-shot nodes end (no leak over many deaths)
+const NODE_SPY = () => {
+  window.__nodes = { made: 0, ended: 0 };
+  const P = window.AudioContext?.prototype; if (!P) return;
+  for (const m of ['createOscillator', 'createBufferSource']) { const o = P[m]; P[m] = function (...a) { const n = o.apply(this, a); window.__nodes.made++; n.addEventListener('ended', () => window.__nodes.ended++); return n; }; }
+};
+await phase('audio-nodes', async (page) => {
+  const made = () => T(page, () => window.__nodes.made);
+  await page.keyboard.press('KeyM'); // first gesture creates the AudioContext; music now OFF
+  check((await T(page, () => window.__teach.settings)).musicOn === false, 'M did not turn music off');
+  await sleep(600); let a = await made(); await sleep(1500);
+  const off = (await made()) - a;
+  await page.keyboard.press('KeyM'); await sleep(600); a = await made(); await sleep(1500);
+  const on = (await made()) - a;
+  info['audio nodes per 1.5 s on title, music off / on'] = `${off} / ${on}`;
+  check(on > 0, 'music on but no notes scheduled (probe broken?)');
+  check(off === 0, `music off still built ${off} audio nodes in 1.5 s`);
+  // 20 deaths with sound: every one-shot node ends
+  await T(page, () => window.__teach.startLevel(window.__teach.levelIndexOf('LASER LEDGE'))); await sleep(100);
+  for (let i = 0; i < 20; i++) { await T(page, () => { const s = window.__teach.sim; s.p.y = s.rows * 32 + 100; }); await sleep(80); await page.keyboard.press('Enter'); }
+  await page.keyboard.press('KeyM'); await sleep(2000);
+  const n = await T(page, () => window.__nodes);
+  check(n.made > 100 && n.made - n.ended < 12, `audio nodes not released: ${JSON.stringify(n)}`);
+}, { init: NODE_SPY });
+
+// 7e. (v1.0.2, opt-in: QA_FULL=1, about 4-8 min) all 20 levels in ONE page with sound on, as a player chains them:
+// recorded solution -> result screen -> real ENTER -> next level; window resizes and a reload mid-level on the way;
+// FINISH -> end -> select. Fails on any console error/warning, failed request, leaked audio node or heap growth.
+if (process.env.QA_FULL) await phase('full-playthrough', async (page) => {
+  const names = Object.keys(sol);
+  await page.keyboard.press('Space'); // first gesture: sound starts, test 1
+  let heap0 = 0;
+  for (let i = 0; i < names.length; i++) {
+    check(await T(page, () => window.__teach.sim.def.name) === names[i], `expected ${names[i]} after ENTER`);
+    if (i === 7) { // reload in the middle of a level: progress kept, PLAY continues at the furthest test
+      await sleep(400); await page.reload(); await page.waitForFunction(() => window.__teach?.screen === 'title');
+      check(await T(page, () => window.__teach.unlocked) === 8, 'unlock lost on reload');
+      await page.keyboard.press('Space');
+      check(await T(page, () => window.__teach.sim.def.name) === names[7], 'Space after reload did not continue at test 8');
+    }
+    if (i === 3 || i === 12) { const [w, h] = i === 3 ? [1600, 900] : [1024, 640]; await page.setViewportSize({ width: w, height: h }); }
+    await T(page, ([k, ops]) => window.__teach.play(k, ops, 0), [i, sol[names[i]]]);
+    await page.waitForFunction(() => window.__teach.screen === 'won', null, { timeout: 600000, polling: 250 });
+    const st = await T(page, () => ({ n: window.__nodes, heap: performance.memory?.usedJSHeapSize ?? 0, c: window.__teach.counts }));
+    if (i === 8) heap0 = st.heap;
+    check(st.n.made - st.n.ended < 40, `L${i + 1}: ${st.n.made - st.n.ended} audio nodes alive`);
+    console.log(`  full-playthrough: L${i + 1} ${names[i]} docked, ${st.n.made - st.n.ended} live audio nodes, heap ${(st.heap / 1e6).toFixed(1)} MB`);
+    if (i === names.length - 1) {
+      info['full playthrough: heap MB after L9 / L20'] = `${(heap0 / 1e6).toFixed(1)} / ${(st.heap / 1e6).toFixed(1)}`;
+      check(st.heap < heap0 + 16e6, 'JS heap grew by more than 16 MB over 11 levels');
+    }
+    await page.keyboard.press('Enter');
+  }
+  check(await screen(page) === 'end', 'FINISH did not open the end screen');
+  await page.keyboard.press('Escape'); check(await screen(page) === 'select', 'ESC on the end screen');
+  const best = await T(page, () => window.__teach.best);
+  check(Object.keys(best).length === 20 && Object.values(best).every((b) => b.gears === 3), 'not every level saved with 3 gears');
+}, { init: NODE_SPY, vp: { width: 1280, height: 720 }, tries: 3 });
+
+// 7f. (v1.0.2) frame-rate independence: with the CPU throttled and 150 ms main-thread stalls (long frames, dt capped),
+// a recorded solution ends on exactly the same tick, docked, as a synchronous replay of the same inputs.
+await phase('low-fps', async (page) => {
+  const cdp = await page.context().newCDPSession(page);
+  for (const name of ['ONE-SHOT', 'PIGGYBACK']) {
+    const idx = await T(page, (n) => window.__teach.levelIndexOf(n), name);
+    const want = await T(page, ([k, ops]) => {
+      window.__teach.startLevel(k);
+      const S = window.__teach.sim.constructor, s = new S(window.__teach.sim.def);
+      for (const op of ops) { if (op === 'c') s.commitTake(); else s.step({ left: !!op[0], right: !!op[1], jumpPressed: !!op[2], jumpHeld: !!op[3] }); }
+      return { t: s.t, status: s.status };
+    }, [idx, sol[name]]);
+    check(want.status === 'won', `${name}: synchronous replay did not dock`);
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 6 });
+    await T(page, () => { window.__stall = setInterval(() => { const e = performance.now() + 150; while (performance.now() < e); }, 400); });
+    await T(page, ([k, ops]) => window.__teach.play(k, ops, 0), [idx, sol[name]]);
+    await page.waitForFunction(() => window.__teach.sim.status === 'won', null, { timeout: 600000, polling: 500 });
+    await T(page, () => clearInterval(window.__stall));
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+    const got = await T(page, () => window.__teach.sim.t);
+    check(got === want.t, `${name}: docked at tick ${got} under low fps, ${want.t} at full speed`);
+    await page.waitForFunction(() => window.__teach.screen === 'won', null, { timeout: 20000 });
+  }
 });
 
 // 8. full flow: win -> NEXT; last level -> FINISH -> end -> select; best result + unlock persisted (v2 round trip)

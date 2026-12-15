@@ -41,12 +41,22 @@ let selIndex = 0, menuIndex = 0;
 let mouse = { x: -1, y: -1 };
 interface Btn { x: number; y: number; w: number; h: number; act: () => void; label?: string; }
 let buttons: Btn[] = [];
+let buttonsScreen = '';
 
 const JUMP = ['Space', 'KeyW', 'ArrowUp'];
 // Space/arrows would scroll a host page; Tab would move focus off the canvas (keys then stop reaching the game);
 // Backspace is undo and must never navigate.
 const NO_DEFAULT = ['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab', 'Backspace'];
 const releaseAll = () => { held.clear(); jumpQueued = false; };
+// Movement/jump stay physical (e.code: the WASD position on every layout). The letter commands R, Z, M, P, L
+// follow the printed key, so "Z undo" works on QWERTZ (Z is KeyY there) and "M music" on AZERTY (M is Semicolon).
+// A layout whose letters are not Latin (e.key 'к') falls back to e.code.
+const MOVE_CODES = ['KeyW', 'KeyA', 'KeyS', 'KeyD'];
+function commandCode(code: string, key: string) {
+  if (code === 'NumpadEnter') return 'Enter';
+  const k = key.length === 1 ? key.toLowerCase() : '';
+  return k && 'rzmpl'.includes(k) && !MOVE_CODES.includes(code) ? `Key${k.toUpperCase()}` : code;
+}
 window.addEventListener('keydown', (e) => {
   // browser/OS shortcuts (Ctrl+R, Cmd+W, Alt+Tab...) are not game input; on macOS the letter's keyup never
   // arrives while Cmd is held, so holding it would leave the robot running
@@ -55,7 +65,7 @@ window.addEventListener('keydown', (e) => {
   if (NO_DEFAULT.includes(e.code)) e.preventDefault();
   if (e.repeat) return;
   held.add(e.code);
-  onKey(e.code);
+  onKey(commandCode(e.code, e.key ?? ''));
 });
 window.addEventListener('keyup', (e) => { held.delete(e.code); if (e.key === 'Meta' || e.key === 'OS') releaseAll(); });
 window.addEventListener('blur', releaseAll);
@@ -63,6 +73,10 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) relea
 cv.addEventListener('mousemove', (e) => { mouse = { x: e.clientX, y: e.clientY }; });
 cv.addEventListener('mousedown', (e) => {
   initAudio(); cv.focus();
+  if (e.button !== 0) return; // right/middle click opens the context menu / autoscroll, it must not press buttons
+  // the button list is rebuilt each frame: after a click or key changed the screen, it belongs to the old screen
+  // until the next render (a fast double-click on NEXT used to skip a level at low frame rates)
+  if (buttonsScreen !== screen) return;
   for (const b of buttons) if (e.clientX >= b.x && e.clientX <= b.x + b.w && e.clientY >= b.y && e.clientY <= b.y + b.h) { sfx.ui(); b.act(); return; }
   if (screen === 'title') goSelect();
 });
@@ -293,7 +307,7 @@ function background() {
 function render() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ui = Math.max(0.7, Math.min(1.8, Math.min(cw / 1500, ch / 860)));
-  buttons = [];
+  buttons = []; buttonsScreen = screen;
   background();
   if ((screen === 'play' || screen === 'pause' || screen === 'won') && sim) renderLevel(sim);
   if (screen === 'title') renderTitle();

@@ -95,6 +95,8 @@ function scheduleMusic() {
   if (!ctx) return;
   // a throttled timer (background tab, busy main thread) must not fire every missed note at once
   if (nextNoteTime < ctx.currentTime) nextNoteTime = ctx.currentTime + 0.05;
+  // music off: do not build ~10 silent audio nodes a second (the bus gain is 0); the loop resumes where it stopped
+  if (!settings.musicOn || settings.music <= 0) return;
   while (nextNoteTime < ctx.currentTime + 0.25) {
     const bar = Math.floor(step / 16) % 4, s = step % 16;
     const root = ROOTS[bar];
