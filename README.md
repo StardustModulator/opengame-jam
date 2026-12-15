@@ -33,11 +33,11 @@ Requirements: Node 18+ and npm to build. `npm run solve` and `npm run fuzz` need
 | `npm run solve` | Re-solve every level headlessly, save the exact inputs to `scripts/solutions.json`, then replay them and check dock + 3 gears, plus softlock, save-migration and settings checks |
 | `npm run fuzz` | Random-input physics fuzz (1.8 M ticks over all levels): the robot must never end up inside a solid |
 | `npm run build && npm run smoke` | Playwright smoke test on the production build: all 20 recorded solutions dock in the browser, level select, 0 console errors. Rewrites the screenshots in `docs/media/` |
-| `npm run build && npm run qa` | 18-phase browser regression suite (input, menus, save/load, audio, window sizes, touch, offline) |
+| `npm run build && npm run qa` | 24-phase browser regression suite (input incl. keyboard layouts and mouse, menus, save/load incl. two tabs, audio, window sizes, touch, offline, low fps). QA_FULL=1 adds an all-20-levels play-through |
 | `node --experimental-strip-types scripts/difficulty.ts` | Automated playtest: jitter robustness, input windows, par slack and a difficulty score per level (report: [docs/PLAYTEST.md](docs/PLAYTEST.md)) |
 | `npm run build && node scripts/clip.mjs` | Record `docs/media/gameplay-clip.webm` |
 
-`smoke` uses local port 4317 and `qa` uses port 4318, so run only one copy of each at a time.
+`smoke` uses local port 4317 and `qa` uses port 4318 (override with SMOKE_PORT / QA_PORT), so run only one copy of each at a time on the same ports.
 
 ## Deploy
 `npm install && npm run build`, then `cd dist && opengame deploy . --wait`. See the checklist at the end of [SUBMISSION.md](SUBMISSION.md).
