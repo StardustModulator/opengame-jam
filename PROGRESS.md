@@ -1,6 +1,6 @@
 # PROGRESS — TEACH MODE (OpenGame Game Jam #1)
 
-Deadline: deploy must begin before **Sat 19 Dec 2026, 1:29 PM IST** (Fri 18 Dec 11:59 pm PT). Internal target: final build Wed 16 Dec.
+Deadline: entries close **Sat 19 Dec 2026, 1:29 PM IST** (Fri 18 Dec 11:59 pm PT); since the 13 Dec rules update the upload must have *finished* by then (see RULES.md). Internal target: final build Wed 16 Dec.
 
 ## 2026-12-05 (IST) — v0.1 playable
 - RULES.md from opengame.io/rules + docs.opengame.io/guides/jams.
@@ -39,7 +39,25 @@ No human playtester was available, so the curve was tuned with automated playtes
 - **Clip:** `docs/media/gameplay-clip.webm` re-recorded (70 s, 960×540): HOLD, UPSWING (new), PIGGYBACK, RUSH HOUR, SHAFT (eased). `scripts/clip.mjs` now records at 960×540 by default (the 1280×720 recording was 23 MB).
 - Version 1.0.0.
 
+## 2026-12-15 (IST) — docs / submission / deploy-readiness QA (branch qa/v1.0.1-docs)
+Docs-only pass; no code, levels or version changed.
+- **Rules re-fetched:** opengame.io/rules now says *last updated 13 Dec 2026*. Changes that matter: the upload must have **finished** before close (docs page still says "begin"); winners 11 Jan 2027 (was 30 Dec); age 13+ with consent (was 18+); CLI setup is `opengame setup`; models are listed comma-separated lowercase (`claude`); network use is allowed but the game must render offline. RULES.md and SUBMISSION.md updated.
+- **Deploy readiness:** `npm run build` → `dist/index.html` + `dist/assets/index-<hash>.js` (57,968 B, 19.1 KB gzipped), 72 KB total, relative `./assets/` path, no source maps, no symlinks, no external URLs. The only `fetch` in the bundle is Vite's module-preload polyfill, which never runs (no `modulepreload` links).
+- **AI model list:** `claude` is backed by the `Co-Authored-By: Claude Opus 5.5` trailers on all eight v1.0 commits. The model behind v0.1–v0.9 (5 Dec) is not recorded in the repo; Shiva must add it if it was not Claude (SUBMISSION.md).
+- **Fixed in docs:** ASSETS said 10 levels; the controls table was missing title/win-screen keys and said "P" toggles pause (it only opens it); "deploy must begin" deadline wording; "sign in with the CLI" → `opengame setup`; resize claim now lists the five judged sizes; RULES "none of them in v0.1"; DESIGN timer length (RUSH HOUR 3.5 s); Node version requirements in README.
+
+### In-game text / code findings (for the code pass; src/ not touched here)
+No spelling or grammar errors in the in-game strings (level names, hints, HUD, menus, end screen). Minor items:
+- nit — Mixed wording for the same keys: HUD `ENTER restart` vs out-of-tape HUD `OUT OF TAPE · Z undo · ENTER retry` vs toast `OUT OF TAPE — Z TO UNDO` (`src/main.ts` ~108, 475, 479).
+- nit — Title prompt says `SPACE to start`, but Enter also works. Also, after level 1 is cleared Space/Enter opens level select while the PLAY button starts the highest unlocked level (`src/main.ts` ~63 vs ~546).
+- nit — P opens the pause menu but does not close it (only Esc resumes) (`src/main.ts` ~90 vs ~111).
+- low — The `window.__teach` smoke-test hook ships in the production build (`src/main.ts` ~814); from the browser console it can start locked levels. Not a rule issue; could be gated to dev/test builds.
+- low — `vite.config.ts` could set `build.modulePreload: { polyfill: false }` so the bundle contains no `fetch` at all (cosmetic; it is dead code today).
+
+Suggested v1.0.1 PROGRESS line for the caller: *"v1.0.1: docs synced with the 13 Dec 2026 jam rules (upload must finish before close, `opengame setup`, model list `claude`), controls table matches the game, ASSETS level count."*
+
 ## Next
 - [ ] Shiva: optional quick human sanity play of L12–L20.
 - [ ] Optional: gamepad support.
+- [ ] Shiva: confirm which model did the 5 Dec v0.1–v0.9 work and add it to the `--models` list if it was not Claude (SUBMISSION.md).
 - [ ] Shiva deploys (see SUBMISSION.md checklist), aim Wed 16 Dec.
