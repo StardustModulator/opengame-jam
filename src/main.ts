@@ -128,6 +128,9 @@ function onKey(code: string) {
     if (JUMP.includes(code)) jumpQueued = true;
     else if (code === 'KeyR') {
       if (sim.status !== 'play') return;
+      // a take that never left the spawn point is a useless echo that still spends tape (a first-time player
+      // pressing R while reading the HOLD hint); refuse it without using tape. No recorded solution does this.
+      if (sim.canCommit() && !leftSpawn(sim)) { sfx.deny(); toast('MOVE FIRST, THEN RECORD'); return; }
       if (sim.commitTake()) { sfx.commit(); flash = 1; shake = Math.max(shake, 4); toast(`TAKE ${sim.takes.length} RECORDED`); }
       else { sfx.deny(); toast(sim.def.tapes === 0 ? 'NO TAPE IN THIS LEVEL' : sim.takes.length >= sim.def.tapes ? 'OUT OF TAPE — Z TO UNDO' : 'MOVE FIRST, THEN RECORD'); }
     } else if (code === 'KeyZ' || code === 'Backspace') {
@@ -136,6 +139,13 @@ function onKey(code: string) {
     } else if (code === 'Enter') { if (sim.status !== 'won') { sim.restart(); sfx.ui(); } }
     else if (code === 'Escape' || code === 'KeyP') { screen = 'pause'; menuIndex = 0; }
   }
+}
+
+// has the robot been anywhere but the spawn point during this attempt?
+function leftSpawn(s: Sim) {
+  const { x, y } = s.spawn;
+  for (let k = 0; k < s.recX.length; k++) if (s.recX[k] !== x || s.recY[k] !== y) return true;
+  return false;
 }
 
 // ---------- game state ----------
@@ -248,6 +258,8 @@ function tick() {
       jumpHeld: JUMP.some((k) => held.has(k)), jumpPressed: jumpQueued,
     };
     jumpQueued = false;
+    // the LEVEL n card fades out as soon as the player starts moving (draw only: the run clock is unchanged)
+    if (levelIntro > 0.3 && (inp.left || inp.right || inp.jumpPressed)) levelIntro = 0.3;
     if (playback) {
       while (playback.i < playback.ops.length && playback.ops[playback.i] === 'c') { playback.i++; if (sim.commitTake()) { sfx.commit(); flash = 1; shake = Math.max(shake, 4); toast(`TAKE ${sim.takes.length} RECORDED`); } }
       const op = playback.ops[playback.i++];
@@ -285,6 +297,8 @@ const SELECT_COLS = 5;
 let selectRects: { x: number; y: number; w: number; h: number }[] = [];
 const SANS = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 let ui = 1;
+// hint and key-legend text never drops below a readable pixel size on small windows (ui bottoms out at 0.7)
+const small = (size: number, min = 11) => Math.max(min, size * ui);
 
 function background() {
   const g = ctx.createLinearGradient(0, 0, 0, ch);
@@ -391,8 +405,13 @@ function renderLevel(s: Sim) {
     if (p.timer) continue;
     const col = C.ch[p.ch];
     ctx.fillStyle = '#121a31'; ctx.fillRect(p.x - 2, p.y + 3, p.w + 4, 4);
-    ctx.fillStyle = col; ctx.globalAlpha = p.pressed ? 1 : 0.55;
+    ctx.fillStyle = col; ctx.globalAlpha = p.pressed ? 1 : 0.9;
     ctx.fillRect(p.x, p.y + (p.pressed ? 3 : 0), p.w, p.pressed ? 2 : 4); ctx.globalAlpha = 1;
+    // an idle plate gets a soft pulse so it reads against the floor (draw only, same size as before)
+    if (!p.pressed) {
+      ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.fillRect(p.x + 1, p.y, p.w - 2, 1);
+      ctx.globalCompositeOperation = 'lighter'; glow(ctx, p.x + p.w / 2, p.y + 2, 20, col, 0.35 + 0.15 * Math.sin(time * 3)); ctx.globalCompositeOperation = 'source-over';
+    }
     if (p.pressed) { ctx.globalCompositeOperation = 'lighter'; glow(ctx, p.x + p.w / 2, p.y + 4, 22, col, 0.5); ctx.globalCompositeOperation = 'source-over'; }
   }
   // doors
@@ -500,15 +519,15 @@ function renderHud(s: Sim) {
     ctx.beginPath(); ctx.arc(bx + w * 0.32, y, 3 * ui, 0, Math.PI * 2); ctx.arc(bx + w * 0.68, y, 3 * ui, 0, Math.PI * 2); ctx.fill();
     x -= w + 6 * ui;
   }
-  if (n > 0) text('TAPE', x - 6 * ui, y, 13 * ui, C.amber, 'right');
+  if (n > 0) text('TAPE', x - 6 * ui, y, small(13), C.amber, 'right');
   if (n > s.takes.length && s.status === 'play') {
     const blink = Math.floor(time * 2) % 2 === 0;
-    text(blink ? '● REC' : '  REC', x - 70 * ui, y, 13 * ui, '#ff5b5b', 'right');
-  } else if (n > 0 && s.takes.length >= n) text('OUT OF TAPE · Z undo · ENTER retry', x - 70 * ui, y, 13 * ui, C.dim, 'right');
+    text(blink ? '● REC' : '  REC', x - 70 * ui, y, small(13), '#ff5b5b', 'right');
+  } else if (n > 0 && s.takes.length >= n) text('OUT OF TAPE · Z undo · ENTER restart', x - 70 * ui, y, small(13), C.dim, 'right');
   // hint / controls
   const hy = ch - 38 * ui;
-  text(s.def.hint, cw / 2, hy, 15 * ui, C.white, 'center', SANS, '600');
-  text('R record take · Z undo · ENTER restart · ESC menu · M music', cw / 2, hy + 22 * ui, 12 * ui, C.dim, 'center');
+  text(s.def.hint, cw / 2, hy, small(15, 12), C.white, 'center', SANS, '600');
+  text('R record take · Z undo · ENTER restart · ESC menu · M music', cw / 2, hy + 22 * ui, small(12), C.dim, 'center');
   if (toastT > 0) {
     ctx.globalAlpha = Math.min(1, toastT * 2);
     text(toastText, cw / 2, view.oy + 30 * ui, 20 * ui, C.amber, 'center');
@@ -578,7 +597,7 @@ function renderTitle() {
   button('PLAY', cx - bw * 1.5 - 16 * ui, by, bw, bh, playFromTitle);
   button('LEVELS', cx - bw / 2, by, bw, bh, goSelect);
   button('SETTINGS', cx + bw / 2 + 16 * ui, by, bw, bh, () => openSettings('title'));
-  text('SPACE to start · L for levels · M music', cx, by + bh + 30 * ui, 13 * ui, C.dim, 'center');
+  text('SPACE to start · L for levels · M music', cx, by + bh + 30 * ui, small(13), C.dim, 'center');
 }
 
 function renderSelect() {
@@ -628,22 +647,25 @@ function renderPause() {
 }
 
 function renderWon() {
-  const { y } = panel(460 * ui, 330 * ui);
+  const { y } = panel(460 * ui, 356 * ui);
   const r = lastResult;
   text('DOCKED', cw / 2, y + 52 * ui, 40 * ui, C.green, 'center', SANS, '900');
   for (let k = 0; k < 3; k++) {
     const appear = Math.min(1, Math.max(0, (wonTimer - k * 0.25) * 4));
     if (appear <= 0) continue;
-    ctx.save(); ctx.translate(cw / 2 + (k - 1) * 70 * ui, y + 125 * ui); ctx.scale(appear, appear);
+    ctx.save(); ctx.translate(cw / 2 + (k - 1) * 70 * ui, y + 118 * ui); ctx.scale(appear, appear);
     ctx.fillStyle = k < r.gears ? C.amber : 'rgba(122,136,179,0.3)';
     gear(ctx, 0, 0, 24 * ui, 10, time * (k < r.gears ? 1 : 0)); ctx.fill('evenodd'); ctx.restore();
   }
+  // what the gears are for (the time/takes lines below turn amber when their gear is earned)
+  text('gears: dock · par time · par takes', cw / 2, y + 160 * ui, small(12), C.dim, 'center');
   const d = LEVELS[levelIndex];
-  text(`time ${r.time.toFixed(2)}s  (par ${d.parTime}s)`, cw / 2, y + 180 * ui, 15 * ui, r.time <= d.parTime ? C.amber : C.dim, 'center');
-  text(`takes ${r.takes}  (par ${d.parTakes})`, cw / 2, y + 204 * ui, 15 * ui, r.takes <= d.parTakes ? C.amber : C.dim, 'center');
-  const bw = 190 * ui;
-  button(levelIndex + 1 < LEVELS.length ? 'NEXT ▶' : 'FINISH ▶', cw / 2 + 8 * ui, y + 250 * ui, bw, 48 * ui, nextLevel, true);
-  button('RETRY', cw / 2 - bw - 8 * ui, y + 250 * ui, bw, 48 * ui, () => startLevel(levelIndex));
+  text(`time ${r.time.toFixed(2)}s  (par ${d.parTime}s)`, cw / 2, y + 188 * ui, 15 * ui, r.time <= d.parTime ? C.amber : C.dim, 'center');
+  text(`takes ${r.takes}  (par ${d.parTakes})`, cw / 2, y + 212 * ui, 15 * ui, r.takes <= d.parTakes ? C.amber : C.dim, 'center');
+  const bw = 190 * ui, last = levelIndex + 1 >= LEVELS.length;
+  button(last ? 'FINISH ▶' : 'NEXT ▶', cw / 2 + 8 * ui, y + 252 * ui, bw, 48 * ui, nextLevel, true);
+  button('RETRY', cw / 2 - bw - 8 * ui, y + 252 * ui, bw, 48 * ui, () => startLevel(levelIndex));
+  text(`ENTER ${last ? 'finish' : 'next'} · R retry · ESC levels`, cw / 2, y + 328 * ui, small(12), C.dim, 'center');
 }
 
 function renderEnd() {
@@ -654,6 +676,7 @@ function renderEnd() {
   text('Made for OpenGame Game Jam #1 by Shiva Karri', cw / 2, ch * 0.55, 16 * ui, C.dim, 'center');
   text('Code, art and sound are procedural and original.', cw / 2, ch * 0.59, 14 * ui, C.dim, 'center');
   button('LEVELS', cw / 2 - 100 * ui, ch * 0.7, 200 * ui, 48 * ui, goSelect, true);
+  text('ENTER levels', cw / 2, ch * 0.7 + 78 * ui, small(12), C.dim, 'center');
 }
 
 
@@ -814,7 +837,7 @@ function renderSettings() {
       buttons.push({ x: bx, y: by, w: bw, h: bh, act: () => it.adj(1), label: it.label });
     }
   });
-  text('←/→ change · ↑/↓ select · ESC back', cw / 2, y + (100 + items.length * 58) * ui, 12 * ui, C.dim, 'center');
+  text('←/→ change · ↑/↓ select · ESC back', cw / 2, y + (100 + items.length * 58) * ui, small(12), C.dim, 'center');
 }
 
 // ---------- take timeline under the HUD ----------
@@ -856,6 +879,7 @@ requestAnimationFrame(() => requestAnimationFrame(() => { try { og()?.ready?.();
   get unlocked() { return save.unlocked; },
   get held() { return [...held]; },
   get timerTicks() { return timerTicks; },
+  get intro() { return levelIntro; },
   get toast() { return toastT > 0 ? toastText : ''; },
   get buttons() { return buttons.map((b) => ({ x: b.x, y: b.y, w: b.w, h: b.h, label: b.label ?? '' })); },
   get settings() { return { ...settings }; },

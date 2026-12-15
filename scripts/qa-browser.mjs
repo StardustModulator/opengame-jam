@@ -211,6 +211,79 @@ await phase('menus-keyboard-mouse', async (page) => {
   check(await T(page, () => window.__teach.sim.takes.length) === 1, 'Ctrl+Z acted as undo');
 });
 
+// 7a. (v1.0.2, third pass) first-time-player UX (QA2-DOCS S1-S7)
+// Records every fillText (text, px size, measured width) so copy, font floors and panel fit can be checked.
+const TEXT_SPY = () => {
+  window.__texts = [];
+  const f = CanvasRenderingContext2D.prototype.fillText;
+  CanvasRenderingContext2D.prototype.fillText = function (s, x, y, ...r) {
+    if (window.__texts.length > 4000) window.__texts.splice(0, 2000);
+    const px = +(/(\d+(?:\.\d+)?)px/.exec(this.font)?.[1] ?? 0);
+    window.__texts.push({ s: String(s), px, x, y, w: this.measureText(s).width, align: this.textAlign });
+    return f.call(this, s, x, y, ...r);
+  };
+};
+await phase('first-time-ux', async (page) => {
+  const takes = () => T(page, () => window.__teach.sim.takes.length);
+  const texts = async () => { await T(page, () => { window.__texts.length = 0; }); await frames(page, 2); return T(page, () => window.__texts); };
+  // S1: R before moving (the HOLD hint is on screen during the intro) is refused and keeps the tape
+  await T(page, () => window.__teach.startLevel(window.__teach.levelIndexOf('HOLD'))); await sleep(200);
+  await page.keyboard.press('KeyR');
+  check(await takes() === 0, 'R at spawn before moving recorded an idle take');
+  check(await T(page, () => window.__teach.toast) === 'MOVE FIRST, THEN RECORD', `idle R toast: ${await T(page, () => window.__teach.toast)}`);
+  await sleep(700); await page.keyboard.press('KeyR');
+  check(await takes() === 0, 'R after idling 0.9 s at spawn recorded an idle take');
+  // S2: the LEVEL card fades as soon as the player moves (draw only)
+  check(await T(page, () => window.__teach.intro) > 0.3, 'intro card already gone before any movement');
+  await page.keyboard.down('ArrowRight'); await sleep(120);
+  check(await T(page, () => window.__teach.intro) <= 0.3, 'intro card did not fade on the first movement');
+  await sleep(200); await page.keyboard.up('ArrowRight');
+  await page.keyboard.press('KeyR'); check(await takes() === 1, 'R after moving did not commit');
+  // out of tape: the real reason is shown, not "move first"; Z refunds; after ENTER, idle R is refused again
+  await page.keyboard.press('KeyR');
+  check(await T(page, () => window.__teach.toast) === 'OUT OF TAPE — Z TO UNDO', 'out-of-tape toast');
+  await page.keyboard.press('KeyZ'); check(await takes() === 0, 'Z did not refund');
+  await page.keyboard.press('KeyR'); check(await takes() === 0, 'idle R right after undo recorded a take');
+  // a jump in place is movement: it records
+  await page.keyboard.press('Space'); await sleep(500); await page.keyboard.press('KeyR');
+  check(await takes() === 1, 'R after jumping in place did not commit');
+  // a level with no tape still says so
+  await T(page, () => window.__teach.startLevel(0)); await sleep(100); await page.keyboard.press('KeyR');
+  check(await T(page, () => window.__teach.toast) === 'NO TAPE IN THIS LEVEL', 'no-tape toast');
+  // S3 + S7: HUD hint, controls line and out-of-tape line are >= 11 px at 1024x640 and say "ENTER restart"
+  await T(page, () => window.__teach.startLevel(window.__teach.levelIndexOf('PIGGYBACK'))); await sleep(100);
+  await page.keyboard.down('ArrowRight'); await sleep(200); await page.keyboard.up('ArrowRight'); await page.keyboard.press('KeyR');
+  let tx = await texts();
+  const find = (arr, pre) => arr.find((t) => t.s.startsWith(pre));
+  for (const pre of ['R record take', 'OUT OF TAPE · Z undo · ENTER restart', 'TAPE', 'The lift alone']) {
+    const t = find(tx, pre); check(t, `HUD text "${pre}" not drawn`); check(t.px >= 11, `"${pre}" is ${t.px}px at 1024x640`);
+  }
+  check(!tx.some((t) => /ENTER retry/.test(t.s)), 'HUD still says "ENTER retry"');
+  const hint = find(tx, 'The lift alone'), ctl = find(tx, 'R record take');
+  check(hint.y + hint.px / 2 < ctl.y - ctl.px / 2, 'hint and controls lines overlap');
+  check(hint.w < 1024 && ctl.w < 1024, 'hint/controls wider than the window');
+  // S4 + S5: result panel names the gears and shows its keys, all inside the panel
+  await playToDock(page, 'HOLD'); await page.waitForFunction(() => window.__teach.screen === 'won'); await sleep(900);
+  tx = await texts();
+  const panelW = 460 * 0.7;
+  for (const pre of ['gears: dock · par time · par takes', 'ENTER next · R retry · ESC levels', 'time ', 'takes ']) {
+    const t = find(tx, pre); check(t, `result text "${pre}" not drawn`); check(t.w <= panelW - 16, `"${pre}" (${t.w.toFixed(0)} px) overflows the ${panelW} px panel`); check(t.px >= 10, `"${pre}" ${t.px}px`);
+  }
+  const btns = await T(page, () => window.__teach.buttons), keys = find(tx, 'ENTER next');
+  check(btns.every((b) => keys.y - keys.px / 2 > b.y + b.h), 'result key line overlaps the buttons');
+  // the advertised keys do what the line says
+  await page.keyboard.press('KeyR'); check(await T(page, () => window.__teach.screen === 'play' && window.__teach.sim.def.name === 'HOLD'), 'R on the result panel did not retry');
+  await playToDock(page, 'HOLD'); await page.waitForFunction(() => window.__teach.screen === 'won'); await sleep(300);
+  await page.keyboard.press('Escape'); check(await screen(page) === 'select', 'ESC on the result panel did not go to levels');
+  // last level: "ENTER finish"; end screen: "ENTER levels"
+  await T(page, () => { window.__teach.startLevel(window.__teach.levelCount - 1); window.__teach.sim.status = 'won'; });
+  await page.waitForFunction(() => window.__teach.screen === 'won'); await sleep(300);
+  check(find(await texts(), 'ENTER finish · R retry · ESC levels'), 'last level result panel does not say "ENTER finish"');
+  await page.keyboard.press('Enter'); check(await screen(page) === 'end', 'FINISH');
+  check(find(await texts(), 'ENTER levels'), 'end screen has no key hint');
+  await page.keyboard.press('Enter'); check(await screen(page) === 'select', 'ENTER on the end screen');
+}, { init: TEXT_SPY });
+
 // 7b. (v1.0.2) keyboard layouts: movement stays physical (e.code), letter commands follow the printed key (e.key)
 await phase('keyboard-layouts', async (page) => {
   const key = (code, k) => T(page, ([c, kk]) => { for (const type of ['keydown', 'keyup']) window.dispatchEvent(new KeyboardEvent(type, { code: c, key: kk, bubbles: true })); }, [code, k]);
