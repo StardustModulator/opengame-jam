@@ -1,13 +1,18 @@
-import { settings } from './settings';
+import { settings, saveSettings } from './settings';
 // All sound is synthesised at runtime with WebAudio — no audio files.
 let ctx: AudioContext | null = null;
 let master: GainNode, sfxBus: GainNode, musicBus: GainNode;
 let noiseBuf: AudioBuffer;
-let musicOn = true;
 let nextNoteTime = 0, step = 0, musicTimer = 0;
 
+let audioFailed = false;
+/** Called from user gestures only. Never throws: a broken audio stack must not take keyboard input down with it. */
 export function initAudio() {
-  if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
+  try { initAudioUnsafe(); } catch { audioFailed = true; if (musicTimer) clearInterval(musicTimer); ctx?.close().catch(() => { /* ignore */ }); ctx = null; }
+}
+function initAudioUnsafe() {
+  if (audioFailed) return;
+  if (ctx) { if (ctx.state === 'suspended' && !document.hidden) ctx.resume().catch(() => { /* needs a gesture */ }); return; }
   const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
   if (!AC) return;
   ctx = new AC();
@@ -15,20 +20,26 @@ export function initAudio() {
   const comp = ctx.createDynamicsCompressor();
   master.connect(comp); comp.connect(ctx.destination);
   sfxBus = ctx.createGain(); sfxBus.gain.value = 0.55; sfxBus.connect(master);
-  musicBus = ctx.createGain(); musicBus.gain.value = musicOn ? 0.26 * settings.music : 0; musicBus.connect(master);
+  musicBus = ctx.createGain(); musicBus.gain.value = settings.musicOn ? 0.26 * settings.music : 0; musicBus.connect(master);
   noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 0.6, ctx.sampleRate);
   const d = noiseBuf.getChannelData(0);
   for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   nextNoteTime = ctx.currentTime + 0.1;
   musicTimer = window.setInterval(scheduleMusic, 50);
 }
+// background tab: silence the game (and stop the scheduler from piling up notes); resume on return
+document.addEventListener('visibilitychange', () => {
+  if (!ctx) return;
+  if (document.hidden) { if (ctx.state === 'running') ctx.suspend().catch(() => { /* ignore */ }); }
+  else if (ctx.state === 'suspended') ctx.resume().catch(() => { /* needs a gesture */ });
+});
 
 export function toggleMusic() {
-  musicOn = !musicOn;
-  applyVolumes();
-  return musicOn;
+  settings.musicOn = !settings.musicOn;
+  applyVolumes(); saveSettings();
+  return settings.musicOn;
 }
-export const isMusicOn = () => musicOn;
+export const isMusicOn = () => settings.musicOn;
 
 function tone(freq: number, dur: number, type: OscillatorType, vol: number, slideTo?: number, delay = 0, bus?: AudioNode) {
   if (!ctx) return;
@@ -82,6 +93,8 @@ const mtof = (m: number) => 440 * Math.pow(2, (m - 69) / 12);
 
 function scheduleMusic() {
   if (!ctx) return;
+  // a throttled timer (background tab, busy main thread) must not fire every missed note at once
+  if (nextNoteTime < ctx.currentTime) nextNoteTime = ctx.currentTime + 0.05;
   while (nextNoteTime < ctx.currentTime + 0.25) {
     const bar = Math.floor(step / 16) % 4, s = step % 16;
     const root = ROOTS[bar];
@@ -112,7 +125,7 @@ export function setHostMuted(m: boolean) { hostMuted = m; applyVolumes(); }
 export function applyVolumes() {
   if (!ctx) return;
   master.gain.setTargetAtTime(hostMuted ? 0 : settings.volume, ctx.currentTime, 0.05);
-  musicBus.gain.setTargetAtTime(musicOn ? 0.26 * settings.music : 0, ctx.currentTime, 0.1);
+  musicBus.gain.setTargetAtTime(settings.musicOn ? 0.26 * settings.music : 0, ctx.currentTime, 0.1);
 }
 export function sfxTimerTick() { tone(1200, 0.04, 'square', 0.05); }
 export function sfxButton() { tone(700, 0.06, 'square', 0.1); tone(1050, 0.12, 'triangle', 0.1, undefined, 0.06); }
