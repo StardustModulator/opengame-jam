@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { Sim } from '../src/sim.ts';
 import { LEVELS } from '../src/levels.ts';
-import { loadSave } from '../src/save.ts';
+import { loadSave, mergeSave } from '../src/save.ts';
 import { cleanSettings } from '../src/settings.ts';
 const sol = JSON.parse(readFileSync(new URL('./solutions.json', import.meta.url), 'utf8'));
 let bad = 0;
@@ -46,6 +46,13 @@ const c = loadSave(names, '{not json', null);
 if (c.unlocked !== 1 || Object.keys(c.best).length) fail('corrupt save not reset');
 const v2 = loadSave(names, JSON.stringify({ v: 2, unlocked: 999, best: { 'NO SUCH LEVEL': { gears: 3, time: 1, takes: 0 }, HOLD: { gears: 9, time: 1, takes: 0 } } }), null);
 if (v2.unlocked !== names.length || Object.keys(v2.best).length) fail('v2 save: bad entries not filtered / unlocked not clamped');
+// two tabs: merging never loses an unlock or a better result from either side
+const ta = loadSave(names, JSON.stringify({ v: 2, unlocked: 3, best: { 'BOOT SEQUENCE': { gears: 2, time: 7, takes: 0 }, HOLD: { gears: 3, time: 4, takes: 1 } } }), null);
+const tb = loadSave(names, JSON.stringify({ v: 2, unlocked: 2, best: { 'BOOT SEQUENCE': { gears: 3, time: 4.4, takes: 0 } } }), null);
+for (const mg of [mergeSave(ta, tb), mergeSave(tb, ta)]) {
+  if (mg.unlocked !== 3 || mg.best.HOLD?.gears !== 3 || mg.best['BOOT SEQUENCE']?.gears !== 3 || mg.best['BOOT SEQUENCE']?.time !== 4.4) fail(`save merge lost progress: ${JSON.stringify(mg)}`);
+}
+if (JSON.stringify(mergeSave(ta, loadSave(names, null, null))) !== JSON.stringify(ta)) fail('merging an empty save changed the save');
 // settings: corrupt / foreign values fall back to defaults (a non-finite volume used to break WebAudio)
 const D = { volume: 0.8, music: 0.6, shake: 1, reducedFlash: false, musicOn: true };
 const cs = cleanSettings({ volume: 'loud', music: 7, shake: 9, reducedFlash: 'yes', musicOn: 0, x: 1 }, D);
