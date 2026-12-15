@@ -5,18 +5,18 @@ TEACH MODE ships **no image, audio, font or model files**. Everything is drawn o
 | Asset | What it is | Source | Licence |
 |---|---|---|---|
 | Robot (SERVO), echoes | Canvas 2D vector drawing in `src/draw.ts` (`drawBot`) | Original code | Owned by Shiva Karri (all rights reserved unless he picks a licence) |
-| Tiles, spikes, doors, plates, lasers, dock | Canvas 2D drawing in `src/draw.ts` / `src/main.ts` | Original code | Same |
+| Tiles, spikes, doors, plates, lasers, belts, lifts, timer buttons, dock, robot arms, title scene, death debris | Canvas 2D drawing in `src/draw.ts` / `src/main.ts` | Original code | Same |
 | Background grid and gears | Procedural drawing (`gear()` in `src/draw.ts`) | Original code | Same |
 | Sound effects | WebAudio oscillators + generated white noise in `src/audio.ts` | Original code | Same |
 | Music | Procedural A-minor sequence in `src/audio.ts` (bass, arpeggio, hats) | Original code | Same |
 | Fonts | The player's own system fonts (`system-ui`, `ui-monospace`, Menlo, Consolas…), nothing bundled | OS | n/a (not distributed) |
-| Level designs | `src/levels.ts` (10 levels) | Original | Same |
+| Level designs | `src/levels.ts` (20 levels) | Original | Same |
 
 Build tooling (not shipped in the game, or shipped only as compiled code):
 | Tool | Licence |
 |---|---|
-| Vite | MIT |
+| Vite (bundler; only its tiny module-preload helper ends up in the build) | MIT |
 | TypeScript | Apache-2.0 |
 | Playwright (tests only) | Apache-2.0 |
 
-AI tools: the code was written with AI coding assistance (see SUBMISSION.md for the disclosure). No AI-generated images, audio or 3D models are used.
+AI tools: the code was written with AI coding assistance (see SUBMISSION.md for the disclosure and the model list). No AI-generated images, audio or 3D models are used.
