@@ -108,3 +108,10 @@ Before/after screenshots at 1920×1080, 1366×768, 2560×1440, 3440×1440 and 10
 - smoke (`SMOKE_PORT=47317`): `recorded solutions docked in browser: 20/20`, `level 2 by keyboard: won`, `errors: none`. The `docs/media` changes were reverted
 - qa (`QA_PORT=47318`): `24 passed, 0 failed`. 2 new phases: `first-time-ux`, `tabs-toast-select`. Audio nodes off/on 0/10, particle peak 258, frame time 16.7 / 33.4 ms at 1920×1080
 - qa `QA_FULL=1` full-playthrough: PASS. All 20 levels docked in one page with real ENTER between levels, 2–5 live audio nodes, heap 3.0–4.3 MB, no console errors
+
+## Fourth pass: code-quality burst (15 Dec 2026, branch `qa/burst-teach`)
+This was a short review of `src/*.ts`, based on `origin/main` `247718c`. It looked at keyboard and mouse input (modifier keys, repeat, blur and visibility, layout-mapped commands), the R and Z/Backspace paths in play, won, pause and settings, and save, merge and settings loading (`save.ts`, `settings.ts`, the `persist`/`storage` paths in `main.ts`). It found no new real bug, so no game code changed. Gameplay, levels and `solutions.json` are unchanged.
+
+Noted, deliberately left:
+- **On the settings BACK row, ←/A also leaves the menu,** because every row's `adj(±1)` activates BACK. This is harmless and matches what a player expects of "back".
+- **`onWin` only rewrites a level's best entry when gears go up or time goes down,** so a slower run with fewer takes does not lower the stored `takes`. This is the known "best-result fields" item in QA-CODE.md. Only gears are shown in the UI.
