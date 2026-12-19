@@ -1,0 +1,56 @@
+name: Game
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  game:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Build
+        run: npm run build
+
+      # Not `npm run solve`: that re-solves every level and rewrites solutions.json.
+      - name: Replay checked-in solutions
+        run: node scripts/replay-check.ts
+
+      - name: Blackout tests
+        run: node scripts/blackout-test.ts
+
+      - name: Fuzz
+        run: npm run fuzz
+
+      - name: Install Chromium for the locked Playwright
+        run: npx --no-install playwright install --only-shell chromium
+
+      - name: Portable offline campaign
+        run: |
+          work=$(mktemp -d "$RUNNER_TEMP/blackout.XXXXXX")
+          # campaign.mjs asks for system Chrome. Drop that option so it runs
+          # the Chromium build pinned by package-lock.json instead.
+          cat > "$work/locked-chromium.mjs" <<'EOF'
+          import { createRequire } from 'node:module';
+          const { chromium } = createRequire(`${process.cwd()}/`)('playwright');
+          const launch = chromium.launch.bind(chromium);
+          chromium.launch = ({ channel, ...options } = {}) => launch(options);
+          EOF
+          AUDIT="$work/routes.json" node scripts/mastery.ts
+          node scripts/portable.mjs "$work/game.html"
+          node --import "$work/locked-chromium.mjs" scripts/campaign.mjs "$work/game.html" "$work/routes.json"
