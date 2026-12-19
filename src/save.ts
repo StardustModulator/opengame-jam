@@ -5,7 +5,9 @@ export const SAVE_KEY = 'teachmode.save.v2', SAVE_KEY_V1 = 'teachmode.save.v1';
 // level order of the v0.9 (18-level) build, used to migrate v1 saves
 const V1_ORDER = ['BOOT SEQUENCE', 'HOLD', 'STEP', 'STACK', 'RELAY', 'BELT DRIVE', 'FREEZE FRAME', 'LASER LEDGE', 'POWER LIFT', 'TOWER',
   'ONE-SHOT', 'PIGGYBACK', 'OPEN LOOP', 'BELTWAY', 'DOUBLE TAP', 'SHAFT', 'RUSH HOUR', 'FINAL CALIBRATION'];
-const validBest = (b: unknown): b is Best => !!b && typeof b === 'object' && [1, 2, 3].includes((b as Best).gears) && Number.isFinite((b as Best).time) && Number.isFinite((b as Best).takes);
+// v2 stored a name-keyed score but an index-keyed unlock cursor. Carry both across reordering.
+const ORIGINAL = ["BOOT SEQUENCE", "HOLD", "STEP", "STACK", "BELT DRIVE", "RELAY", "FREEZE FRAME", "LASER LEDGE", "POWER LIFT", "ONE-SHOT", "DOUBLE TAP", "PIGGYBACK", "RUSH HOUR", "UPSWING", "TOWER", "SHAFT", "BELTWAY", "OPEN LOOP", "DRY RUN", "FINAL CALIBRATION"];
+const validBest = (b: unknown): b is Best => !!b && typeof b === 'object' && [1, 2, 3].includes((b as Best).gears) && Number.isFinite((b as Best).time) && (b as Best).time>=0 && Number.isSafeInteger((b as Best).takes) && (b as Best).takes>=0;
 /** `names` = current level order. Pure (no DOM) so scripts/replay-check.ts can test it. */
 export function loadSave(names: string[], raw2: string | null, raw1: string | null): Save {
   const levelNo = (name: string) => names.indexOf(name);
@@ -14,7 +16,12 @@ export function loadSave(names: string[], raw2: string | null, raw1: string | nu
     if (raw2) {
       const o = JSON.parse(raw2);
       for (const [k, b] of Object.entries(o?.best ?? {})) if (levelNo(k) >= 0 && validBest(b)) out.best[k] = b;
-      if (Number.isFinite(o?.unlocked)) out.unlocked = o.unlocked;
+      if (Number.isFinite(o?.unlocked)) {
+        out.unlocked = o.unlocked;
+        if (o.chapter !== 'blackout' && o.unlocked>0 && o.unlocked<=ORIGINAL.length) {
+          for(const n of ORIGINAL.slice(0,o.unlocked)) out.unlocked=Math.max(out.unlocked,levelNo(n)+1);
+        }
+      }
     } else if (raw1) {
       const o = JSON.parse(raw1);
       for (const [k, b] of Object.entries(o?.best ?? {})) { const n = V1_ORDER[+k]; if (n && levelNo(n) >= 0 && validBest(b)) out.best[n] = b; }

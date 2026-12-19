@@ -9,7 +9,7 @@ const sol = JSON.parse(readFileSync(new URL('./solutions.json', import.meta.url)
 let bad = 0;
 LEVELS.forEach((L, i) => {
   const s = new Sim(L); const ops = sol[L.name] ?? [];
-  for (const op of ops) { if (op === 'c') s.commitTake(); else s.step({ left: !!op[0], right: !!op[1], jumpPressed: !!op[2], jumpHeld: !!op[3] }); }
+  for (const op of ops) { if (op === 'c') s.commitTake(); else s.step({ left: !!op[0], right: !!op[1], jumpPressed: !!op[2], jumpHeld: !!op[3], pulse:!!op[4], dash:!!op[5] }); }
   const secs = s.t / 60;
   const ok = s.status === 'won' && s.takes.length <= L.tapes;
   const gears = ok ? 1 + (s.takes.length <= L.parTakes ? 1 : 0) + (secs <= L.parTime ? 1 : 0) : 0;
@@ -39,7 +39,7 @@ LEVELS.forEach((L, i) => {
 const v1 = JSON.stringify({ unlocked: 11, best: { 0: { gears: 3, time: 4, takes: 0 }, 9: { gears: 2, time: 12, takes: 2 }, 17: { gears: 1, time: 20, takes: 5 }, 40: { gears: 3, time: 1, takes: 0 } } });
 const m = loadSave(names, null, v1);
 if (m.best['BOOT SEQUENCE']?.gears !== 3 || m.best['TOWER']?.gears !== 2 || m.best['FINAL CALIBRATION']?.gears !== 1 || Object.keys(m.best).length !== 3) fail('v1 save: best results not migrated by name');
-if (m.unlocked !== names.length) fail(`v1 save: finished FINAL CALIBRATION should unlock all (${m.unlocked})`);
+if (m.unlocked !== names.indexOf('FINAL CALIBRATION') + 2) fail(`v1 save: old finale should unlock next mission (${m.unlocked})`);
 const m2 = loadSave(names, null, JSON.stringify({ unlocked: 11, best: {} }));
 for (const n of ['ONE-SHOT', 'PIGGYBACK', 'TOWER']) if (names.indexOf(n) >= m2.unlocked) fail(`v1 save: ${n} was unlocked before, locked after migration`);
 const c = loadSave(names, '{not json', null);
@@ -47,7 +47,7 @@ if (c.unlocked !== 1 || Object.keys(c.best).length) fail('corrupt save not reset
 const v2 = loadSave(names, JSON.stringify({ v: 2, unlocked: 999, best: { 'NO SUCH LEVEL': { gears: 3, time: 1, takes: 0 }, HOLD: { gears: 9, time: 1, takes: 0 } } }), null);
 if (v2.unlocked !== names.length || Object.keys(v2.best).length) fail('v2 save: bad entries not filtered / unlocked not clamped');
 // two tabs: merging never loses an unlock or a better result from either side
-const ta = loadSave(names, JSON.stringify({ v: 2, unlocked: 3, best: { 'BOOT SEQUENCE': { gears: 2, time: 7, takes: 0 }, HOLD: { gears: 3, time: 4, takes: 1 } } }), null);
+const ta = loadSave(names, JSON.stringify({ v: 2, chapter: 'blackout', unlocked: 3, best: { 'BOOT SEQUENCE': { gears: 2, time: 7, takes: 0 }, HOLD: { gears: 3, time: 4, takes: 1 } } }), null);
 const tb = loadSave(names, JSON.stringify({ v: 2, unlocked: 2, best: { 'BOOT SEQUENCE': { gears: 3, time: 4.4, takes: 0 } } }), null);
 for (const mg of [mergeSave(ta, tb), mergeSave(tb, ta)]) {
   if (mg.unlocked !== 3 || mg.best.HOLD?.gears !== 3 || mg.best['BOOT SEQUENCE']?.gears !== 3 || mg.best['BOOT SEQUENCE']?.time !== 4.4) fail(`save merge lost progress: ${JSON.stringify(mg)}`);

@@ -3,16 +3,18 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>TEACH MODE</title>
+<title>TEACH MODE / BLACKOUT</title>
 <link rel="icon" href="data:," />
-<meta name="description" content="Record a run. It becomes your teammate. A robot puzzle-platformer." />
+<meta name="description" content="Record a run. Your echo may turn on you. A robot puzzle-platformer." />
 <style>
   html, body { margin: 0; height: 100%; background: #070b16; overflow: hidden; }
+  body::after { content:""; display:block; position:fixed; inset:0; pointer-events:none;
+    background:radial-gradient(ellipse at center,transparent 56%,rgba(2,5,19,.30)),repeating-linear-gradient(0deg,transparent 0 2px,#0000000d 2px 3px) }
   canvas { display: block; width: 100vw; height: 100vh; outline: none; cursor: default; }
 </style>
 </head>
 <body>
-<canvas id="game" tabindex="0" aria-label="TEACH MODE game canvas"></canvas>
+<canvas id="game" tabindex="0" aria-label="TEACH MODE Blackout. Space starts, B rehearses, arrows move, Space jumps, R records, E pulses, Shift dashes, hold H to scan."></canvas>
 <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

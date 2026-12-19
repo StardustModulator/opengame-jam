@@ -16,7 +16,7 @@ function embedded(s: Sim) {
   for (let ty = Math.floor((p.y + 1) / T); ty <= Math.floor((p.y + BH - 1) / T); ty++)
     for (let tx = Math.floor((p.x + 1) / T); tx <= Math.floor((p.x + BW - 1) / T); tx++) {
       const c = s.tileAt(tx, ty);
-      if (c === '#' || c === '<' || c === '>') return `'${c}' at ${tx},${ty}`;
+      if (c === '#' || c === '<' || c === '>' || (c==='%' && s.solidAt(tx,ty))) return `'${c}' at ${tx},${ty}`;
       // a door may close on the robot standing in it (it stays open for it), so only a solid door counts
       if ((c === 'A' || c === 'B') && s.solidAt(tx, ty)) return `door at ${tx},${ty}`;
     }
@@ -25,9 +25,9 @@ function embedded(s: Sim) {
 let steps = 0;
 for (const [li, L] of LEVELS.entries()) {
   for (let run = 0; run < RUNS; run++) {
-    const s = new Sim(L);
+    const s = new Sim(L, rnd());
     const ops = sol[L.name] ?? []; const pre = run % 2 ? Math.floor(rnd() * ops.length) : 0;
-    for (let i = 0; i < pre; i++) { const op = ops[i]; if (op === 'c') s.commitTake(); else s.step({ left: !!op[0], right: !!op[1], jumpPressed: !!op[2], jumpHeld: !!op[3] }); }
+    for (let i = 0; i < pre; i++) { const op = ops[i]; if (op === 'c') s.commitTake(); else s.step({ left: !!op[0], right: !!op[1], jumpPressed: !!op[2], jumpHeld: !!op[3], pulse:!!op[4], dash:!!op[5] }); }
     let l = false, r = false, j = false, prev = '';
     for (let k = 0; k < STEPS; k++, steps++) {
       if (rnd() < 0.08) { l = rnd() < 0.4; r = !l && rnd() < 0.6; }
@@ -35,7 +35,7 @@ for (const [li, L] of LEVELS.entries()) {
       const x = rnd();
       const act = x < 0.004 ? 'commit' : x < 0.006 ? 'undo' : x < 0.007 ? 'restart' : '';
       if (act === 'commit') s.commitTake(); else if (act === 'undo') s.undoTake(); else if (act === 'restart') s.restart();
-      s.step({ left: l, right: r, jumpPressed: j && rnd() < 0.3, jumpHeld: j });
+      s.step({ left: l, right: r, jumpPressed: j && rnd() < 0.3, jumpHeld: j, dash:rnd()<.025, pulse:rnd()<.04 });
       const where = `t=${s.t} p=${s.p.x.toFixed(1)},${s.p.y.toFixed(1)} echo=${s.p.groundEcho} lift=${s.p.groundLift}`;
       if (!Number.isFinite(s.p.x) || !Number.isFinite(s.p.y)) note(`L${li + 1} ${L.name}: non-finite position`, where);
       if (s.status === 'play') { const e = embedded(s); if (e) note(`L${li + 1} ${L.name}: robot inside ${e}`, `${where} (before: ${prev})`); }

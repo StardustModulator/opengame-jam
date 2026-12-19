@@ -50,6 +50,7 @@ await phase('level1-keyboard', async (page) => {
   for (let i = 0; i < 400; i++) {
     await page.waitForTimeout(60);
     if (await page.evaluate(() => window.__teach.sim.status === 'won')) break;
+    if (await page.evaluate(()=>window.__teach.sim.lockTick>0)) { await page.keyboard.up('ArrowRight'); await page.waitForFunction(()=>window.__teach.sim.inBand);await page.keyboard.press('e');break; }
     const need = await page.evaluate(() => { const s = window.__teach.sim; const ahead = (d) => s.tileAt(Math.floor((s.p.x + 11 + d) / 32), Math.floor((s.p.y + 20) / 32)); return s.p.onGround && [24, 40, 56].some((d) => ahead(d) === '#' || ahead(d) === '^'); });
     if (need) { await page.keyboard.down('Space'); await page.waitForTimeout(260); await page.keyboard.up('Space'); }
   }
@@ -66,7 +67,8 @@ await phase('level2-keyboard', async (page) => {
   await page.waitForTimeout(150);
   await page.keyboard.down('ArrowRight'); await page.waitForTimeout(1500);
   await page.screenshot({ path: out + 'level02-echo-holds-door.png' });
-  await page.waitForTimeout(2600); await page.keyboard.up('ArrowRight');
+  await page.waitForFunction(()=>window.__teach.sim.lockTick>0); await page.keyboard.up('ArrowRight');
+  await page.waitForFunction(()=>window.__teach.sim.inBand);await page.keyboard.press('e');
   await page.waitForTimeout(900);
   results['level 2 by keyboard'] = await page.evaluate(() => window.__teach.screen);
   await page.screenshot({ path: out + 'level02-docked.png' });
