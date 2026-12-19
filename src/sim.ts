@@ -9,18 +9,19 @@ const ACC_G = 0.75, ACC_A = 0.5, FRICTION = 0.72, MAX_VX = 3.4;
 const GRAV = 0.5, JUMP_V = 9.3, CUT_MULT = 2.4, MAX_VY = 11;
 const COYOTE = 6, BUFFER = 7;
 
-export interface Input { left: boolean; right: boolean; jumpHeld: boolean; jumpPressed: boolean; }
+export interface Input { left: boolean; right: boolean; jumpHeld: boolean; jumpPressed: boolean; pulse?: boolean; dash?: boolean; }
 export interface Rect { x: number; y: number; w: number; h: number; }
 export interface Plate extends Rect { ch: number; pressed: boolean; tx: number; ty: number; timer: boolean; }
 export interface Lift { x: number; y: number; w: number; h: number; px: number; py: number; x0: number; y0: number; x1: number; y1: number; u: number; ch: number; period: number; speed: number; }
 export interface Door { tx: number; ty: number; ch: number; open: number; solid: boolean; }
 export interface Laser { tx: number; ty: number; ch: number; on: boolean; vertical: boolean; }
-export interface Take { xs: Float32Array; ys: Float32Array; len: number; }
+export interface Take { tone?: boolean; memory?: boolean; xs: Float32Array; ys: Float32Array; len: number; }
 
 export type SimEvent =
+  | { k: 'signal'; kind: 'breach'|'parry'|'core'|'link'|'miss'; x: number; y: number }
   | { k: 'jump'; x: number; y: number }
   | { k: 'land'; x: number; y: number; v: number }
-  | { k: 'die'; x: number; y: number; cause: 'spike' | 'laser' | 'fall' }
+  | { k: 'die'; x: number; y: number; cause: 'spike' | 'laser' | 'fall' | 'rogue' }
   | { k: 'plate'; on: boolean; x: number; y: number }
   | { k: 'timer'; ch: number; x: number; y: number }
   | { k: 'door'; open: boolean; ch: number }
@@ -50,6 +51,7 @@ export class Sim {
   channels = [false, false];
   timers = [0, 0];
   takes: Take[] = [];
+  hasMemory = false;
   recX: number[] = []; recY: number[] = [];
   p = new Player();
   t = 0;                // tick of current attempt
@@ -59,13 +61,119 @@ export class Sim {
   attempts = 1;
   totalTicks = 0;
 
-  constructor(def: LevelDef) {
+  link = 0;
+  lockTick = 0;
+  cooldown = 0;
+  get pins() { return this.def.security ?? 2; }
+  get center() { return [36, 23, 44][this.link] ?? 36; }
+  get tolerance() { return [0, 14, 11, 9][this.pins]; }
+  get phase() { return this.lockTick % 66; }
+  get inBand() { return this.lockTick > 0 && Math.abs(this.phase - this.center) <= this.tolerance; }
+  readonly roll: number;
+  rogue: { index:number; x:number; y:number; hp:number; delay:number; armedAt:number } | null = null;
+  purged = false;
+  dashTicks = 0;
+  dashWait = 0;
+  dashDir = 1;
+  phaseKit = false;
+  glass = new Map<string, number>();
+  get fluxOn() { return this.t % 144 < 80; }
+  keys = 0;
+  keyCount = 0;
+  devices: (Rect & { kind:string })[] = [];
+  portalLatch = false;
+  spring = 0;
+  recordingTone=false;
+  synced=false;
+  echoUntil=-1;
+  liveUntil=-1;
+  get sealed() { return !!this.rogue || this.keys < this.keyCount || (!!this.def.duet && !this.synced); }
+  private duetTick() {
+    if(!this.def.duet)return;
+    const [a,b,x,y,window]=this.def.duet;
+    const touches=(p:{x:number;y:number},u:number,v:number)=>
+      Math.abs(p.x+BW/2-(u+.5)*T)<24 && Math.abs(p.y+BH/2-(v+.5)*T)<26;
+    // Touching amber only marks the recording. It cannot complete its own duet.
+    if(this.recX.length<MAX_REC && touches(this.p,a,b))this.recordingTone=true;
+    if(this.synced)return;
+    if(this.takes.some((take,i)=>take.tone && touches(this.echoPos(i),a,b)))this.echoUntil=this.t+window;
+    if(touches(this.p,x,y))this.liveUntil=this.t+window;
+    if(this.echoUntil>=this.t && this.liveUntil>=this.t){
+      this.synced=true;this.signal('link',(x+.5)*T,(y+.5)*T);
+    }
+  }
+  private devicesAt(p: Player) {
+    let inGate = false;
+    if (p.onGround) {
+      const ty=Math.floor((p.y+BH+1)/T);
+      for (const tx of [Math.floor((p.x+1)/T),Math.floor((p.x+BW-1)/T)]) {
+        const id=`${tx}:${ty}`;
+        if (this.tileAt(tx,ty)==='%' && !this.glass.has(id)) this.glass.set(id,this.t+26);
+      }
+    }
+    const body = {x:p.x+2,y:p.y+2,w:BW-4,h:BH-2};
+    for (const d of this.devices) {
+      if (!overlap(body,d)) continue;
+      if ((d.kind==='~' && !this.dashTicks) || (d.kind==='|' && this.fluxOn)) {
+        if (overlap(body,{...d,x:d.x+12,w:8})) return this.die('laser');
+      }
+      if (d.kind==='+' && this.dashWait && this.dashTicks<7) this.dashWait=0;
+      if (+d.kind === this.keys+1) { this.keys++; this.signal('core',d.x+16,d.y+16); }
+      if (d.kind==='!' && p.onGround && p.y+BH>d.y+24) {
+        p.vy=-14.5; p.onGround=false; p.coyote=0; p.groundEcho=p.groundLift=-1;
+        this.spring=30; this.signal('link');
+      }
+      if (d.kind==='@') {
+        inGate=true;
+        const dst = this.devices.find(o => o.kind==='@' && d!==o);
+        if (!this.portalLatch && dst) {
+          p.x=dst.x+5; p.y=dst.y+4; p.vy=0; p.groundEcho=p.groundLift=-1;
+          p.onGround=false; p.coyote=0; this.signal('core');
+        }
+      }
+    }
+    this.portalLatch=inGate;
+  }
+  get canParry() {
+    const r = this.rogue;
+    return !!r && !r.delay && !this.cooldown && Math.hypot(this.p.x-r.x, this.p.y-r.y) <= 110;
+  }
+  // The rogue detaches from its tape. The recorded trajectory stays as a solid wireframe:
+  // changing plate timing or removing a step here could make a puzzle impossible.
+  private hunt(pulse: boolean) {
+    const r = this.rogue;
+    if (!r) return;
+    if (this.t === 1) this.signal('breach');
+    if (r.delay) {
+      if (r.hp === 2) { const pos = this.echoPos(r.index); r.x=pos.x; r.y=pos.y; }
+      if (--r.delay) return;
+    }
+    const dx=this.p.x-r.x, dy=this.p.y-r.y, dist=Math.hypot(dx,dy);
+    const a=dist ? dx/dist : 1, b=dist ? dy/dist : 0;
+    if (pulse && !this.cooldown) {
+      if (this.canParry) {
+        this.signal('parry', r.x+11, r.y+14); this.cooldown=16;
+        if (--r.hp === 0) { this.rogue = null; this.purged=true; return; }
+        r.delay=24; r.armedAt=this.t+48;
+        r.x = Math.max(32,Math.min((this.cols-1)*T-BW, r.x-a*95));
+        r.y = Math.max(32, Math.min((this.rows-2)*T-BH, r.y-b*75-42));
+      } else { this.cooldown=20; this.signal('miss'); }
+    } else if (dist<15 && this.t>=r.armedAt) this.die('rogue');
+    else if (dist>14 || this.t>=r.armedAt) { r.x+=a*3.55; r.y+=b*3.55; }
+  }
+  private signal(kind: 'breach'|'parry'|'core'|'link'|'miss', x=this.p.x+BW/2,y=this.p.y+BH/2) {
+    this.events.push({k:'signal',kind,x,y});
+  }
+  constructor(def: LevelDef, roll = 1) {
+    this.roll = roll;
     this.def = def;
     this.rows = def.map.length; this.cols = def.map[0].length;
     this.grid = def.map.map((r) => r.split(''));
     for (let ty = 0; ty < this.rows; ty++) for (let tx = 0; tx < this.cols; tx++) {
       const c = this.grid[ty][tx];
       const x = tx * T, y = ty * T;
+      if (c==='~' || c==='+') this.phaseKit=true;
+      if ('123!@~|%+'.includes(c)) { this.devices.push({kind:c, x,y,w:T,h:T}); if (+c>0) this.keyCount++; }
       if (c === 'S') this.spawn = { x: x + (T - BW) / 2, y: y + T - BH };
       else if (c === 'E') this.exit = { x: x - 4, y: y + 4, w: T + 8, h: T - 4 };
       else if (c === '^') this.spikes.push({ x: x + 3, y: y + T * 0.55, w: T - 6, h: T * 0.45 });
@@ -98,9 +206,16 @@ export class Sim {
 
   /** Start a fresh attempt from t = 0 (echoes rewind too). */
   restart(countAttempt = true) {
+    this.synced=this.recordingTone=false; this.echoUntil=this.liveUntil=-1;
+    this.hasMemory = this.takes.some(t => t.memory);
     const p = this.p;
     p.x = this.spawn.x; p.y = this.spawn.y; p.vx = 0; p.vy = 0; p.facing = 1;
     p.onGround = true; p.groundEcho = -1; p.groundLift = -1; p.coyote = 0; p.buffer = 0; p.squash = 0;
+    this.dashTicks=this.dashWait=0; this.glass.clear();
+    this.keys=this.spring=0; this.portalLatch=false;
+    this.link = this.lockTick = this.cooldown = 0;
+    this.rogue = this.takes.length >= 2 && this.roll < 1/3 && !this.purged
+      ? { index: Math.floor(this.roll * 6), x:p.x, y:p.y, hp:2, delay:72, armedAt:106 } : null;
     this.t = 0; this.timers = [0, 0];
     for (const l of this.lifts) { l.u = 0; l.x = l.px = l.x0; l.y = l.py = l.y0; }
     for (const pl of this.plates) pl.pressed = false; this.status = 'play'; this.deadTimer = 0;
@@ -114,7 +229,7 @@ export class Sim {
   commitTake(): boolean {
     if (!this.canCommit()) return false;
     const len = this.recX.length;
-    this.takes.push({ xs: Float32Array.from(this.recX), ys: Float32Array.from(this.recY), len });
+    this.takes.push({ tone:this.recordingTone, memory:this.hasMemory, xs: Float32Array.from(this.recX), ys: Float32Array.from(this.recY), len });
     const fx = this.recX[len - 1], fy = this.recY[len - 1];
     this.restart();
     this.events.push({ k: 'freeze', x: fx + BW / 2, y: fy + BH / 2 });
@@ -142,6 +257,7 @@ export class Sim {
 
   solidAt(tx: number, ty: number): boolean {
     const c = this.tileAt(tx, ty);
+    if (c === '%') return this.t < (this.glass.get(`${tx}:${ty}`) ?? Infinity);
     if (c === '#' || c === '>' || c === '<') return true;
     if (c === 'A' || c === 'B') {
       const d = this.doors.find((d) => d.tx === tx && d.ty === ty);
@@ -205,8 +321,12 @@ export class Sim {
       const a = this.echoPos(p.groundEcho, this.t - 1), b = this.echoPos(p.groundEcho, this.t);
       // the rider is carried, but never into a wall (the echo's own path is wall-free, the rider's need not be)
       const dx = b.x - a.x;
-      p.x += dx; p.y += b.y - a.y;
-      if (dx) this.collideX(dx);
+      // A fold is discontinuous. Do not pull a rider through intervening walls.
+      if (Math.abs(dx)>T || Math.abs(b.y-a.y)>T) p.groundEcho=-1;
+      else {
+        p.x += dx; p.y += b.y - a.y;
+        if (dx) this.collideX(dx);
+      }
       // an echo rising under a ceiling slides through the rider instead of pushing it into the ceiling
       const ceil = this.ceilingAt(p.y);
       if (ceil !== null) { p.y = ceil; p.groundEcho = -1; }
@@ -240,9 +360,17 @@ export class Sim {
       p.squash = 0.35;
       this.events.push({ k: 'jump', x: p.x + BW / 2, y: p.y + BH });
     }
-    p.vy += GRAV * (p.vy < 0 && !inp.jumpHeld ? CUT_MULT : 1);
+    if (this.spring) this.spring--;
+    p.vy += GRAV * (p.vy < 0 && !inp.jumpHeld && !this.spring ? CUT_MULT : 1);
     if (p.vy > MAX_VY) p.vy = MAX_VY;
 
+    if (this.dashWait) this.dashWait--;
+    if (this.dashTicks) this.dashTicks--;
+    if (this.phaseKit && inp.dash && !this.dashWait && !this.dashTicks) {
+      this.dashDir=dir || p.facing; this.dashTicks=12; this.dashWait=51;
+      this.signal('link');
+    }
+    if (this.dashTicks) { p.vx=this.dashDir*7; p.vy=0; }
     // move X
     p.x += p.vx;
     this.collideX();
@@ -260,6 +388,8 @@ export class Sim {
     p.squash *= 0.8;
     p.walk += p.onGround ? Math.abs(p.vx) * 0.09 : 0;
 
+    this.devicesAt(p);
+    if (this.deadTimer) return;
     // hazards
     const pr = { x: p.x + 2, y: p.y + 2, w: BW - 4, h: BH - 2 };
     if (this.spikes.some((s) => overlap(pr, s))) return this.die('spike');
@@ -270,17 +400,37 @@ export class Sim {
     }
     if (p.y > this.rows * T + 40) return this.die('fall');
 
+    this.duetTick();
+    if (!this.hasMemory && this.def.memory) {
+      const [x,y] = this.def.memory, mx = (x+.5)*T, my = (y+.5)*T;
+      if (Math.abs(p.x+BW/2-mx)<19 && Math.abs(p.y+BH/2-my)<22) {
+        this.hasMemory=true;
+        this.signal('core',mx,my);
+      }
+    }
     // record
     if (this.recX.length < MAX_REC) { this.recX.push(p.x); this.recY.push(p.y); }
 
-    // dock
-    if (p.onGround && overlap({ x: p.x, y: p.y, w: BW, h: BH }, this.exit)) {
-      this.status = 'won';
-      this.events.push({ k: 'win', x: this.exit.x + this.exit.w / 2, y: this.exit.y + this.exit.h });
+    // Enter the iris and align each tumbler. A wrong pulse breaks the sequence, not the run.
+    if (this.cooldown) this.cooldown--;
+    this.hunt(!!inp.pulse);
+    if (this.deadTimer) return;
+    if (!p.onGround || !overlap({x:p.x,y:p.y,w:BW,h:BH}, this.exit) || this.sealed) {
+      this.link = this.lockTick = 0;
+      return;
     }
+    if (inp.pulse && !this.cooldown) {
+      if (!this.inBand) {
+        this.link = this.lockTick = 0; this.cooldown = 18; this.signal('miss');
+      } else if (++this.link >= this.pins) {
+        this.status = 'won';
+        this.events.push({ k: 'win', x: this.exit.x + this.exit.w / 2, y: this.exit.y + this.exit.h });
+      } else { this.lockTick = 0; this.signal('link'); }
+    }
+    this.lockTick++;
   }
 
-  private die(cause: 'spike' | 'laser' | 'fall') {
+  private die(cause: 'spike' | 'laser' | 'fall' | 'rogue') {
     this.status = 'dead';
     this.deadTimer = 42;
     this.events.push({ k: 'die', x: this.p.x + BW / 2, y: Math.min(this.p.y + BH / 2, this.rows * T), cause });

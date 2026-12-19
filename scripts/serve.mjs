@@ -11,5 +11,5 @@ export function serve(port) {
       const body = await readFile(p);
       res.writeHead(200, { 'content-type': types[extname(p)] ?? 'application/octet-stream' }); res.end(body);
     } catch { res.writeHead(404); res.end(); }
-  }).listen(port);
+  }).listen(port, '127.0.0.1');
 }

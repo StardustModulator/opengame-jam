@@ -105,7 +105,7 @@ export function renderTiles(sim: Sim, scale: number, label = '', layer: 'back' |
   if (layer === 'front') { drawFront(ctx, sim); return cv; }
   // back wall
   const bg = ctx.createLinearGradient(0, 0, 0, H);
-  bg.addColorStop(0, '#0e1630'); bg.addColorStop(1, '#0a1022');
+  bg.addColorStop(0, '#0e16301f'); bg.addColorStop(1, '#0a102230');
   ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
   ctx.strokeStyle = 'rgba(95,216,255,0.06)'; ctx.lineWidth = 1;
   for (let x = 0; x <= W; x += T) { ctx.beginPath(); ctx.moveTo(x + 0.5, 0); ctx.lineTo(x + 0.5, H); ctx.stroke(); }

@@ -16,7 +16,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { Sim } from '../src/sim.ts';
 import { LEVELS, type LevelDef } from '../src/levels.ts';
 
-type Tuple = [number, number, number, number];
+type Tuple = number[];
 type Op = Tuple | 'c';
 const arg = (k: string, d: string) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
 const sol: Record<string, Op[]> = JSON.parse(readFileSync(arg('--sol', new URL('./solutions.json', import.meta.url).pathname), 'utf8'));
@@ -37,7 +37,7 @@ function segments(ops: Op[]): Seg[] {
   }
   return segs;
 }
-const isPulse = (r: Run) => r.k[2] === 1 && r.n === 1;
+const isPulse = (r: Run) => (r.k[2] === 1 || r.k[4] === 1 || r.k[5] === 1) && r.n === 1;
 
 /** Rebuild an op stream from segments, with per-boundary shifts. shifts[s][b] moves the END of run b in segment s. */
 function build(segs: Seg[], shift: (s: number, b: number) => number): Op[] | null {
@@ -71,7 +71,7 @@ function docks(L: LevelDef, ops: Op[]): { won: boolean; sim: Sim } {
   let last: Tuple = [0, 1, 0, 0];
   for (const o of ops) {
     if (o === 'c') { s.commitTake(); continue; }
-    s.step({ left: !!o[0], right: !!o[1], jumpPressed: !!o[2], jumpHeld: !!o[3] }); last = o;
+    s.step({ left: !!o[0], right: !!o[1], jumpPressed: !!o[2], jumpHeld: !!o[3], pulse:!!o[4], dash:!!o[5] }); last = o;
     if (s.status === 'won') return { won: true, sim: s };
     if (s.status === 'dead') return { won: false, sim: s };
   }
@@ -85,7 +85,8 @@ function rng(seed: number) { let a = seed >>> 0; return () => { a = (a + 0x6d2b7
 function mechanics(L: LevelDef) {
   const m = L.map.join('');
   const has = (re: RegExp) => re.test(m);
-  const list: string[] = [];
+  const list: string[] = ['iris'];
+  for(const c of '1!%~@|+') if(m.includes(c))list.push(c);
   if (has(/[ab]/)) list.push('plate');
   if (has(/[cd]/)) list.push('timer');
   if (has(/[AB]/)) list.push('door');
@@ -109,7 +110,7 @@ function analyse(i: number): Row {
   const segs = segments(ops);
   // actions: rising edges of left/right/jump + commits
   let actions = 0, prev: Tuple = [0, 0, 0, 0];
-  for (const o of ops) { if (o === 'c') { actions++; prev = [0, 0, 0, 0]; continue; } for (const k of [0, 1, 2]) if (o[k] && !prev[k]) actions++; prev = o; }
+  for (const o of ops) { if (o === 'c') { actions++; prev = [0, 0, 0, 0]; continue; } for (const k of [0, 1, 2, 4, 5]) if (o[k] && !prev[k]) actions++; prev = o; }
   const total = ops.filter((o) => o !== 'c').length / 60;
   // jitter robustness
   const jit = [1, 2, 3].map((J) => {
@@ -138,14 +139,14 @@ function analyse(i: number): Row {
     // a pulse is moved by shifting the end of the run before it (the pulse follows)
     const tb = pulse ? b - 1 : b;
     if (tb < 0) return;
-    if (pulse) jumps++;
+    if (run.k[2]) jumps++;
     if (!pulse && b + 1 < sg.runs.length && isPulse(sg.runs[b + 1])) return; // counted with its pulse
     let lo = 0, hi = 0;
     const tryShift = (d: number) => { const o = build(segs, (ss, bb) => (ss === s && bb === tb ? d : 0)); return !!o && docks(L, o).won; };
     while (hi < 30 && tryShift(hi + 1)) hi++;
     while (lo > -30 && tryShift(lo - 1)) lo--;
     const win = hi - lo + 1;
-    if (win < 8) { tight++; if (pulse) preciseJumps++; }
+    if (win < 8) { tight++; if (run.k[2]) preciseJumps++; }
     if (process.env.DEBUG && win < 8) console.log(`  ${L.name} seg${s} run${b} ${run.k.join('')}x${run.n} window ${lo}..${hi}`);
     minWin = Math.min(minWin, win);
   }));

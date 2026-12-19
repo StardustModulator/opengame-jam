@@ -1,0 +1,11 @@
+import {readFileSync,writeFileSync} from 'node:fs';
+const home = new URL('../dist/', import.meta.url);
+const page = readFileSync(new URL('index.html',home),'utf8');
+const script=/<script type="module" crossorigin src="(\.\/assets\/index-[\w-]+\.js)"><\/script>/;
+const match=page.match(script);
+if(!match)throw Error('Unknown bundle layout');
+const code=readFileSync(new URL(match[1],home),'utf8');
+if(/<\/script/i.test(code))throw Error('Unsafe inline script boundary');
+const file=page.replace(script,()=>`<script type="module">${code}</script>`);
+if(/<(script|link)[^>]+(src|href)="(?!data:)/i.test(file))throw Error('External resource remains');
+writeFileSync(process.argv[2]||'TEACH-MODE-Blackout.html',file);

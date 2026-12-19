@@ -1,0 +1,75 @@
+name: Game
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  game:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Build
+        run: npm run build
+
+      # Not `npm run solve`: that re-solves every level and rewrites solutions.json.
+      - name: Replay checked-in solutions
+        run: node scripts/replay-check.ts
+
+      - name: Blackout tests
+        run: node scripts/blackout-test.ts
+
+      - name: Fuzz
+        run: npm run fuzz
+
+      - name: Install Chromium for the locked Playwright
+        run: npx --no-install playwright install --only-shell chromium
+
+      # campaign.mjs asks for system Chrome and smoke.mjs falls back to it. Drop
+      # that option so both run the Chromium build pinned by package-lock.json.
+      - name: Pin browser scripts to the locked Chromium
+        run: |
+          cat > "$RUNNER_TEMP/locked-chromium.mjs" <<'EOF'
+          import { createRequire } from 'node:module';
+          const { chromium } = createRequire(`${process.cwd()}/`)('playwright');
+          const launch = chromium.launch.bind(chromium);
+          chromium.launch = ({ channel, ...options } = {}) => launch(options);
+          EOF
+
+      - name: Legacy progress, campaign locks and persistent encounters
+        run: |
+          node scripts/returning.ts
+          node scripts/encounter.ts
+          QA_ONLY=blackout- node --import "$RUNNER_TEMP/locked-chromium.mjs" scripts/qa-browser.mjs
+
+      - name: Portable offline campaign
+        run: |
+          work=$(mktemp -d "$RUNNER_TEMP/blackout.XXXXXX")
+          AUDIT="$work/routes.json" node scripts/mastery.ts
+          node scripts/portable.mjs "$work/game.html"
+          node --import "$RUNNER_TEMP/locked-chromium.mjs" scripts/campaign.mjs "$work/game.html" "$work/routes.json"
+
+      # Replays every solution in real time (about 6.5 minutes of play). The script
+      # owns its server: free port, closed on exit. Screenshots stay out of docs/media.
+      - name: Browser smoke
+        timeout-minutes: 15
+        env:
+          SMOKE_PORT: 0
+          VW: 1280
+          VH: 720
+        run: SHOTS="$RUNNER_TEMP/smoke-shots" node --import "$RUNNER_TEMP/locked-chromium.mjs" scripts/smoke.mjs

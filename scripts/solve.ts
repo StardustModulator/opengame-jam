@@ -4,6 +4,7 @@ import { Sim, T } from '../src/sim.ts';
 import { LEVELS } from '../src/levels.ts';
 
 type Ph =
+  | { coil:true } | { dash:number } | { through:number }
   | { to: number; jumpWalls?: boolean }                     // walk to world x
   | { wait: number }
   | { waitFrozen: true }
@@ -23,7 +24,17 @@ function exec(s: Sim, ph: Ph, resolved: Map<Ph, Ph[]>, ctx: { plan: Ph[]; takeSt
     if (s.status === 'dead') throw new Died(`died x=${s.p.x.toFixed(0)} y=${s.p.y.toFixed(0)}`);
   };
   if (s.status === 'won') return;
-  if ('to' in ph) {
+  if ('coil' in ph) { for(let k=0;k<100&&!s.spring;k++) step(true,false,false,false); }
+  else if ('dash' in ph) {
+    s.step({left:ph.dash<0,right:ph.dash>0,jumpHeld:false,jumpPressed:false,dash:true});
+    for(let k=1;k<12;k++) step(ph.dash<0,ph.dash>0,false,false);
+  } else if ('through' in ph) {
+    for(let k=0;k<500;k++) {
+      step(ph.through<0,ph.through>0,false,false);
+      if (s.portalLatch) return;
+    }
+    throw new Error('no portal reached');
+  } else if ('to' in ph) {
     let n = 0;
     while (true) {
       const onBelt = s.p.onGround && ['<', '>'].includes(s.tileAt(Math.floor((s.p.x + 11) / T), Math.floor((s.p.y + 29) / T)));
@@ -34,7 +45,7 @@ function exec(s: Sim, ph: Ph, resolved: Map<Ph, Ph[]>, ctx: { plan: Ph[]; takeSt
       const blocked = !!ph.jumpWalls && s.p.onGround && s.solidAt(Math.floor((s.p.x + (dir > 0 ? 26 : -4)) / T), Math.floor((s.p.y + 20) / T));
       const spike = !!ph.jumpWalls && s.p.onGround && s.tileAt(Math.floor((s.p.x + 11 + dir * 30) / T), Math.floor((s.p.y + 20) / T)) === '^';
       step(dir < 0 && !close, dir > 0 && !close, blocked || spike, blocked || spike || !s.p.onGround);
-      if (s.status === 'won') return;
+      if (s.status === 'won' || (s.lockTick && Math.abs(ph.to-s.exit.x-9)<10)) return;
       if (++n > 2000) throw new Error(`stuck walking to ${ph.to} at x=${s.p.x.toFixed(0)}`);
     }
   } else if ('wait' in ph) { for (let k = 0; k < ph.wait; k++) step(false, false, false, false); }
@@ -104,14 +115,16 @@ function exec(s: Sim, ph: Ph, resolved: Map<Ph, Ph[]>, ctx: { plan: Ph[]; takeSt
   }
 }
 
-type Op = [number, number, number, number] | 'c';
+type Op = number[] | 'c';
 export const solutions: Record<string, Op[]> = {};
 function run(i: number, plan: Ph[]) {
   const s = new Sim(LEVELS[i]);
   // record the exact inputs of the successful path (restarts rewind the log to the last commit)
   const log: Op[] = []; let mark = 0;
   const st = s.step.bind(s), rs = s.restart.bind(s), cm = s.commitTake.bind(s);
-  s.step = (inp) => { log.push([+inp.left, +inp.right, +inp.jumpPressed, +inp.jumpHeld]); st(inp); };
+  s.step = (inp) => { const op = [+inp.left, +inp.right, +inp.jumpPressed, +inp.jumpHeld];
+    if (inp.pulse || inp.dash) op.push(Number(!!inp.pulse),Number(!!inp.dash));
+    log.push(op); st(inp); };
   let committing = false;
   s.restart = (c = true) => { if (!committing) log.length = mark; rs(c); };
   s.commitTake = () => { committing = true; const ok = cm(); committing = false; if (ok) { log.push('c'); mark = log.length; } return ok; };
@@ -120,16 +133,36 @@ function run(i: number, plan: Ph[]) {
   const ctx = { plan, takeStart: 0, idx: 0 };
   for (ctx.idx = 0; ctx.idx < plan.length && s.status !== 'won'; ctx.idx++) exec(s, plan[ctx.idx], resolved, ctx);
   let n = 0;
-  while (s.status === 'play' && n++ < 600) s.step({ left: false, right: s.p.x < s.exit.x + 6, jumpPressed: false, jumpHeld: false });
+  while (s.status === 'play' && n++ < 600) s.step({ left: false, right: !s.lockTick && s.p.x < s.exit.x + 6, jumpPressed: false, jumpHeld: false, pulse:s.inBand && s.phase===s.center });
   return s;
 }
 
 const F = { waitFrozen: true } as const;
+const go = (col:number):Ph => ({to:cx(col), jumpWalls:true});
+const record:Ph = {commit:true}, warp:Ph={through:1};
+const gate:Ph = {until:s=>s.t%144===78};
+const dash:Ph={dash:1}, back:Ph={dash:-1};
 const plans: Record<string, Ph[]> = {
+  'INDUCTION':[go(27)],
+  'VEIL':[go(7),dash,go(20),dash,go(27)],
+  'TIDAL LOCK':[go(4),{hop:0},record,go(10),gate,go(19),gate,go(26)],
+  'SHATTER':[go(4),record,go(27)],
+  'BACKFEED':[go(18),{hop:0},go(21),record,go(19),go(4),go(27)],
+  'DEAD DROP':[go(3),record,go(16),record,go(27)],
+  'FOLD':[go(4),record,warp,go(4)],
+  'SWITCHBACK':[go(26),go(10)],
+  'FLASHPOINT':[go(5),{hop:0},go(3),record,go(9),dash,go(13),dash,go(22),gate,go(27)],
+  'HIGH TREASON':[go(4),record,warp,go(21),{hop:0},go(19),record,warp,go(2)],
+  'SPLINTER':[go(3),record,go(7),{hop:1},go(19),record,go(27)],
+  'CROSSFIRE':[go(4),record,go(8),gate,go(12),{hop:0},go(13),record,go(8),gate,go(18),dash,go(27)],
+  'UNDERTOW':[go(4),record,warp,go(20),gate,go(5),go(10)],
+  'DOUBLE HELIX':[go(4),record,warp,go(23),{hop:0},go(21),record,warp,go(16),back,go(12),back,go(2)],
+  'EVENT HORIZON':[go(4),record,go(6),{hop:0},go(16),record,{wait:42},go(21.25),dash,go(27)],
+  'BLACKOUT':[go(4),record,warp,go(24),{hop:0},go(22),record,warp,go(18),gate,go(11),back,go(7),back,{coil:true},go(16)],
   'BOOT SEQUENCE': [{ to: cx(27), jumpWalls: true }],
   'HOLD': [{ to: cx(5) }, { commit: true }, { to: cx(27) }],
   'STEP': [{ to: cx(13) }, { commit: true }, F, { to: cx(11) }, { mount: 'echo' }, { mount: 'tile' }, { to: cx(26) }],
-  'STACK': [{ to: cx(14) }, { commit: true }, F, { to: cx(12) }, { mount: 'echo' }, { commit: true }, F, { to: cx(12) }, { mount: 'echo' }, { mount: 'tile' }, { to: cx(27) }],
+  'STACK': [{ to: cx(14) }, { commit: true }, F, { to: cx(12) }, { mount: 'echo' }, { commit: true }, F, { to: cx(12) }, { mount: 'echo' }, { mount: 'tile' }, { to: cx(26) }],
   'RELAY': [{ to: cx(4) }, { commit: true }, { to: cx(13), jumpWalls: true }, { commit: true }, { to: cx(26), jumpWalls: true }],
   'FREEZE FRAME': [{ to: cx(8) }, { airCommit: (s) => s.p.vy > 0 && s.p.y > 340, dir: 1 }, F, { to: cx(7) }, { mount: 'echo', dir: 1 }, { hop: 1 }, { to: cx(22) }],
   'LASER LEDGE': [{ to: cx(3) }, { commit: true }, F, { mount: 'echo', dir: 1 }, { mount: 'tile', dir: 1 }, { to: cx(5) }, { commit: true }, F, { mount: 'echo', dir: 1 }, { mount: 'tile', dir: 1 }, { to: cx(26), jumpWalls: true }],
@@ -141,10 +174,10 @@ const plans: Record<string, Ph[]> = {
   'DRY RUN': [{ to: cx(4) }, { commit: true }, { to: cx(12) }, { commit: true }, F, { to: cx(11) }, { mount: 'echo', dir: 1 }, { mount: 'tile', dir: 1 }, { to: cx(14) }, { commit: true }, F, { to: cx(11) }, { mount: 'echo', dir: 1 }, { mount: 'tile', dir: 1 }, { to: cx(25) }],
   'BELT DRIVE': [{ to: cx(9), jumpWalls: true }, { commit: true }, { to: cx(27), jumpWalls: true }],
   'POWER LIFT': [{ wait: 150 }, { to: cx(10) }, { commit: true }, { to: cx(17) }, { mount: 'tile', dir: 1 }, { until: (s) => s.lifts[0].u >= 0.999 }, { hop: 1, rel: 30 }, { to: cx(26) }],
-  'ONE-SHOT': [{ wait: 200 }, { to: cx(2) }, { commit: true }, { to: cx(24) }, { until: (s) => s.channels[0] }, { to: cx(27) }],
+  'ONE-SHOT': [{ wait: 140 }, go(7), {hop:0}, go(2), { commit: true }, { to: cx(24) }, { until: (s) => s.channels[0] }, { to: cx(27) }],
   'PIGGYBACK': [{ to: cx(17) }, { until: (s) => s.lifts[0].u < 0.02 }, { mount: 'tile', dir: 1 }, { until: (s) => s.lifts[0].u > 0.99 }, { commit: true }, { to: cx(17) }, { until: (s) => s.t > 200 && s.lifts[0].u < 0.02 }, { mount: 'tile', dir: 1 }, { until: (s) => s.lifts[0].u > 0.97 }, { mount: 'echo', dir: 0 }, { mount: 'tile', dir: 1 }, { to: cx(26) }],
   'BELTWAY': [{ to: cx(14), jumpWalls: true }, { commit: true }, { to: cx(16), jumpWalls: true }, { commit: true }, F, { to: cx(14), jumpWalls: true }, { mount: 'echo', dir: 1 }, { mount: 'tile', dir: 1 }, F, { to: cx(27), jumpWalls: true }],
-  'DOUBLE TAP': [{ to: cx(2) }, { commit: true }, { to: cx(19) }, { until: (s) => s.channels[0] && s.channels[1] }, { to: cx(27) }],
+  'DOUBLE TAP': [go(2),record,go(17),{hop:0},go(19), { until: (s) => s.channels[0] && s.channels[1] }, { to: cx(27) }],
   'UPSWING': [{ to: cx(17) }, { airCommit: (s) => s.p.vy < 0 && s.p.y + 28 < 15 * T - 36, dir: 0 }, F, { to: cx(17) }, { mount: 'echo' }, { mount: 'tile', dir: 1 }, { to: cx(25) }],
   'SHAFT': [{ to: cx(3) }, { commit: true }, { to: cx(17) }, { until: (s) => s.lifts[0].u < 0.02 }, { mount: 'tile', dir: 1 }, { until: (s) => s.lifts[0].u > 0.985 }, { airCommit: (s) => s.p.vy < 0 && s.p.y + 28 < 10 * T - 22, dir: 0 }, { to: cx(17) }, { until: (s) => s.t > 300 && s.lifts[0].u < 0.02 }, { mount: 'tile', dir: 1 }, { until: (s) => s.lifts[0].u > 0.97 }, { mount: 'echo' }, { mount: 'tile', dir: 1 }, { to: cx(26) }],
   'RUSH HOUR': [{ wait: 240 }, { to: cx(3) }, { commit: true }, { to: cx(21), jumpWalls: true }, { until: (s) => s.channels[0] }, { to: cx(27) }],
@@ -169,6 +202,6 @@ for (let i = 0; i < LEVELS.length; i++) {
   const prev = only && existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
   const merged: Record<string, Op[]> = {};
   for (const L of LEVELS) { const ops = solutions[L.name] ?? prev[L.name]; if (ops) merged[L.name] = ops; }
-  writeFileSync(file, JSON.stringify(merged));
+  if (!fails) writeFileSync(file, JSON.stringify(merged));
 }
 process.exit(fails ? 1 : 0);
