@@ -1,31 +1,37 @@
-// Headless smoke test. Run `npm run build` first. Serves dist/, plays, saves screenshots to docs/media/.
+// Headless smoke test. Run `npm run build` first. Serves dist/, plays, saves screenshots to docs/media/
+// (tracked files), or to SHOTS=<folder> to leave those alone.
 // Each phase runs in a fresh page so a memory-starved box does not take the whole run down.
 import { chromium } from 'playwright';
-import { readFileSync } from 'node:fs';
+import { once } from 'node:events';
+import { mkdirSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { serve } from './serve.mjs';
 
 const sol = JSON.parse(readFileSync(new URL('./solutions.json', import.meta.url), 'utf8'));
-const PORT = +(process.env.SMOKE_PORT ?? 4317); // override if another checkout is running its smoke test
+const out = process.env.SHOTS ? `${resolve(process.env.SHOTS)}/` : new URL('../docs/media/', import.meta.url).pathname;
+mkdirSync(out, { recursive: true });
+const PORT = +(process.env.SMOKE_PORT ?? 4317); // override if another checkout is running its smoke test; 0 picks a free port
 const server = serve(PORT);
-const url = `http://127.0.0.1:${PORT}/index.html`;
-const out = new URL('../docs/media/', import.meta.url).pathname;
+await once(server, 'listening'); // rejects if the port is taken, before a browser starts
+const url = `http://127.0.0.1:${server.address().port}/index.html`;
 const VW = +(process.env.VW ?? 1920), VH = +(process.env.VH ?? 1080);
 // Playwright's bundled Chromium if installed, otherwise the system Chrome (no browser download needed)
 const launchOpts = { args: ['--renderer-process-limit=1', '--disable-dev-shm-usage', '--disable-gpu', '--js-flags=--max-old-space-size=256'] };
-const browser = await chromium.launch(launchOpts).catch(() => chromium.launch({ ...launchOpts, channel: 'chrome' }));
+const browser = await chromium.launch(launchOpts).catch(() => chromium.launch({ ...launchOpts, channel: 'chrome' }))
+  .catch((e) => { server.close(); throw e; });
 const errors = [];
 const results = {};
 
 async function phase(name, fn, tries = 5, vp = { width: VW, height: VH }) {
   for (let t = 1; t <= tries; t++) {
-    const page = await browser.newPage({ viewport: vp });
-    let crashed = false;
-    page.on('crash', () => { crashed = true; });
-    page.on('pageerror', (e) => errors.push(`${name}: ${e}`));
-    page.on('console', (m) => { if (m.type() === 'error') errors.push(`${name}: ${m.text()}`); });
-    page.on('requestfailed', (r) => errors.push(`${name}: request failed ${r.url()}`));
-    page.on('response', (r) => { if (r.status() >= 400) errors.push(`${name}: HTTP ${r.status()} ${r.url()}`); });
-    try {
+    let page, crashed = false;
+    try { // newPage included: a dead browser fails the phase, and the clean-up at the end still runs
+      page = await browser.newPage({ viewport: vp });
+      page.on('crash', () => { crashed = true; });
+      page.on('pageerror', (e) => errors.push(`${name}: ${e}`));
+      page.on('console', (m) => { if (m.type() === 'error') errors.push(`${name}: ${m.text()}`); });
+      page.on('requestfailed', (r) => errors.push(`${name}: request failed ${r.url()}`));
+      page.on('response', (r) => { if (r.status() >= 400) errors.push(`${name}: HTTP ${r.status()} ${r.url()}`); });
       const t0 = Date.now();
       await page.goto(url);
       await page.waitForFunction(() => window.__teach?.screen === 'title', null, { timeout: 120000 });
@@ -34,7 +40,7 @@ async function phase(name, fn, tries = 5, vp = { width: VW, height: VH }) {
       await page.close();
       return;
     } catch (e) {
-      await page.close().catch(() => {});
+      await page?.close().catch(() => {});
       if (!crashed || t === tries) { errors.push(`${name}: ${String(e).split('\n')[0]}`); return; }
       console.log(`${name}: renderer crashed (box memory pressure?), retry ${t}`);
     }
@@ -127,21 +133,28 @@ await phase('level-select', async (page) => {
   });
   await page.reload();
   await page.waitForFunction(() => window.__teach?.screen === 'title', null, { timeout: 120000 });
-  await page.keyboard.press('KeyL'); await page.waitForTimeout(400);
-  const info = await page.evaluate(() => ({ n: window.__teach.levelCount, rects: window.__teach.selectRects, unlocked: window.__teach.unlocked, w: innerWidth, h: innerHeight }));
+  await page.keyboard.press('KeyL');
+  const info = await page.evaluate(() => ({ n: window.__teach.levelCount, unlocked: window.__teach.unlocked }));
   if (info.n !== names.length) throw new Error(`game has ${info.n} levels, solutions.json has ${names.length}`);
-  if (info.rects.length !== info.n) throw new Error(`level select shows ${info.rects.length} cards, expected ${info.n}`);
   if (info.unlocked < 13) throw new Error(`v1 save migration lost unlocks (${info.unlocked})`);
-  // BACK button top edge is at innerHeight - 110 * ui (same ui formula as the game)
-  const backTop = (w, h) => h - 110 * Math.max(0.7, Math.min(1.8, Math.min(w / 1500, h / 860)));
-  const offscreen = info.rects.filter((r) => r.x < 0 || r.y < 0 || r.x + r.w > info.w || r.y + r.h > backTop(info.w, info.h));
-  if (offscreen.length) throw new Error(`${offscreen.length} level cards off screen / under BACK`);
-  results['level select cards'] = `${info.rects.length}/${info.n}, unlocked after v1 migration ${info.unlocked}`;
+  // Compare the rectangles the game drew, cards and BACK from the same frame, so no layout formula is copied here.
+  const checkLayout = async (w, h) => {
+    await page.setViewportSize({ width: w, height: h });
+    await page.waitForFunction(([cw, ch]) => { const t = window.__teach; return t.screen === 'select' && t.canvas.cw === cw && t.canvas.ch === ch; }, [w, h]);
+    // the second animation frame comes after a full render of this screen at this size
+    const { cards, back } = await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() =>
+      r({ cards: window.__teach.selectRects, back: window.__teach.buttons.find((b) => b.label === 'BACK') })))));
+    const inside = (r, bottom) => r.w > 0 && r.h > 0 && r.x >= 0 && r.y >= 0 && r.x + r.w <= w && r.y + r.h <= bottom;
+    if (cards.length !== info.n) throw new Error(`level select shows ${cards.length} cards at ${w}x${h}, expected ${info.n}`);
+    if (!back || !inside(back, h)) throw new Error(`BACK missing or off screen at ${w}x${h}`);
+    const bad = cards.flatMap((r, i) => (inside(r, back.y) ? [] : [i + 1]));
+    if (bad.length) throw new Error(`level cards ${bad.join(', ')} off screen / under BACK at ${w}x${h}`);
+  };
+  await checkLayout(VW, VH);
+  results['level select cards'] = `${info.n}/${info.n}, unlocked after v1 migration ${info.unlocked}`;
   await page.screenshot({ path: out + 'level-select.png' });
-  for (const [w, h] of [[1024, 640], [1366, 768]]) {
-    await page.setViewportSize({ width: w, height: h }); await page.waitForTimeout(300);
-    const r = await page.evaluate(() => window.__teach.selectRects);
-    if (r.length !== info.n || r.some((q) => q.x < 0 || q.x + q.w > w || q.y + q.h > backTop(w, h))) throw new Error(`level cards overflow at ${w}x${h}`);
+  for (const [w, h] of [[1024, 640], [1366, 768], [1920, 1080]]) {
+    await checkLayout(w, h);
     if (w === 1024) await page.screenshot({ path: out + `level-select-${w}x${h}.png` });
   }
   await page.evaluate(() => { localStorage.removeItem('teachmode.save.v1'); localStorage.removeItem('teachmode.save.v2'); });
@@ -158,5 +171,6 @@ await phase('sizes', async (page) => {
 
 console.log(JSON.stringify(results, null, 1));
 console.log('errors:', errors.length ? errors : 'none');
-await browser.close(); server.close();
+await browser.close().catch(() => {});
+server.close(); server.closeAllConnections();
 process.exit(errors.length || docked !== names.length ? 1 : 0);

@@ -9,7 +9,7 @@ import { Sim, T, BW, BH, type SimEvent } from './sim';
 import { C, rr, glow, gear, drawBot, renderTiles } from './draw';
 import { initAudio, sfx, toggleMusic, isMusicOn, applyVolumes, setHostMuted, sfxTimerTick, sfxButton, sfxShatter } from './audio';
 import { settings, saveSettings } from './settings';
-import { loadSave, mergeSave, SAVE_KEY, SAVE_KEY_V1, type Best, type Save } from './save';
+import { loadBlackout, loadSave, mergeSave, SAVE_KEY, SAVE_KEY_V2, SAVE_KEY_V1, type Best, type Save } from './save';
 
 // ---------- canvas & sizing ----------
 const cv = document.getElementById('game') as HTMLCanvasElement;
@@ -32,12 +32,31 @@ window.addEventListener('resize', resize);
 resize();
 
 // ---------- save ----------
-let save: Save = { v: 2, unlocked: 1, best: {} };
-const readSave = () => loadSave(LEVELS.map((l) => l.name), localStorage.getItem(SAVE_KEY), localStorage.getItem(SAVE_KEY_V1));
-try { save = readSave(); } catch { /* storage may be blocked */ }
-// the game may be open in two tabs: merge what the other tab stored instead of overwriting it with older progress
-const persist = () => { try { save = mergeSave(save, readSave()); localStorage.setItem(SAVE_KEY, JSON.stringify({...save,chapter:'blackout'})); } catch { /* ignore */ } };
-window.addEventListener('storage', (e) => { if (e.key === SAVE_KEY) try { save = mergeSave(save, readSave()); } catch { /* ignore */ } });
+let save: Save = { v: 3, unlocked: 1, best: {} };
+function drawEncounters(): Record<string, number> {
+  return Object.fromEntries([...encounters()].map(([i, roll]) => [LEVELS[i].name, roll]));
+}
+function readSave() {
+  const current = loadBlackout(LEVELS, localStorage.getItem(SAVE_KEY));
+  if (current) return current;
+  const v2 = localStorage.getItem(SAVE_KEY_V2), v1 = localStorage.getItem(SAVE_KEY_V1);
+  return v2 || v1 ? loadSave(LEVELS.map(l => l.name), v2, v1) : null;
+}
+function syncSave() {
+  try {
+    const stored = readSave();
+    if (stored) save = mergeSave(save, stored);
+    return !!stored;
+  } catch { return false; } // storage may be blocked
+}
+function persist() {
+  syncSave(); // another tab may have won or started the campaign since our last read
+  save.encounters ??= drawEncounters();
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch { /* keep playing in memory */ }
+}
+// Snapshot legacy progress before a legacy tab can overwrite it. Fresh profiles stay unwritten until play.
+if (syncSave() && !save.encounters) persist();
+window.addEventListener('storage', e => { if (e.key === SAVE_KEY) syncSave(); });
 const bestOf = (i: number) => save.best[LEVELS[i].name];
 
 // ---------- input ----------
@@ -45,7 +64,7 @@ const held = new Set<string>();
 let jumpQueued = false, pulseQueued = false, dashQueued = false;
 let rehearsal = false;
 const sectors = ['ASSEMBLY','TURBINES','FOUNDRY','ABYSS','ARRAY','ECLIPSE'];
-const rolls = encounters();
+let rehearsalRolls: Record<string, number> | undefined;
 syncMemories();
 window.addEventListener('storage',e=>{if(e.key==='teachmode.memories.v1')syncMemories();});
 function scanning() {return screen==='play' && held.has('KeyH') && sim?.status==='play' && !playback;}
@@ -59,6 +78,7 @@ let mouse = { x: -1, y: -1 };
 interface Btn { x: number; y: number; w: number; h: number; act: () => void; label?: string; }
 let buttons: Btn[] = [];
 let buttonsScreen = '';
+const buttonScreen = () => screen === 'select' && rehearsal ? 'rehearsal' : screen;
 
 const JUMP = ['Space', 'KeyW', 'ArrowUp'];
 // Space/arrows would scroll a host page; Tab would move focus off the canvas (keys then stop reaching the game);
@@ -93,7 +113,7 @@ cv.addEventListener('mousedown', (e) => {
   if (e.button !== 0) return; // right/middle click opens the context menu / autoscroll, it must not press buttons
   // the button list is rebuilt each frame: after a click or key changed the screen, it belongs to the old screen
   // until the next render (a fast double-click on NEXT used to skip a level at low frame rates)
-  if (buttonsScreen !== screen) return;
+  if (buttonsScreen !== buttonScreen()) return;
   for (const b of buttons) if (e.clientX >= b.x && e.clientX <= b.x + b.w && e.clientY >= b.y && e.clientY <= b.y + b.h) { sfx.ui(); b.act(); return; }
   if (screen === 'title') goSelect();
 });
@@ -200,10 +220,12 @@ function ring(x: number, y: number, color: string) {
   }
 }
 
-function startLevel(i: number, roll = rolls.get(i) ?? 1) {
+function startLevel(i: number, roll?: number) {
   if (i < 0) { goSelect(); return; }
+  if (!rehearsal && !save.encounters) persist();
+  const rolls = save.encounters ?? (rehearsalRolls ??= drawEncounters());
   playback = null; bits.length = 0;
-  levelIndex = i; sim = new Sim(LEVELS[i],roll);
+  levelIndex = i; sim = new Sim(LEVELS[i], roll ?? rolls[LEVELS[i].name] ?? 1);
   screen = 'play'; levelIntro = 2.2; tileCacheKey = ''; parts.length = 0;
   toastT = 0; // a toast from the previous level (TAKE 1 RECORDED, OUT OF TAPE) does not belong to this one
   pulseQueued = dashQueued = jumpQueued = false;
@@ -375,7 +397,7 @@ function background() {
 function render() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ui = Math.max(0.7, Math.min(1.8, Math.min(cw / 1500, ch / 860)));
-  buttons = []; buttonsScreen = screen;
+  buttons = []; buttonsScreen = buttonScreen();
   if(screen!=='title' && screen!=='select')background();
   if ((screen === 'play' || screen === 'pause' || screen === 'won') && sim) renderLevel(sim);
   if (screen === 'title') renderTitle();

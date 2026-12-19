@@ -10,7 +10,7 @@ permissions:
 jobs:
   game:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
         with:
@@ -40,17 +40,36 @@ jobs:
       - name: Install Chromium for the locked Playwright
         run: npx --no-install playwright install --only-shell chromium
 
-      - name: Portable offline campaign
+      # campaign.mjs asks for system Chrome and smoke.mjs falls back to it. Drop
+      # that option so both run the Chromium build pinned by package-lock.json.
+      - name: Pin browser scripts to the locked Chromium
         run: |
-          work=$(mktemp -d "$RUNNER_TEMP/blackout.XXXXXX")
-          # campaign.mjs asks for system Chrome. Drop that option so it runs
-          # the Chromium build pinned by package-lock.json instead.
-          cat > "$work/locked-chromium.mjs" <<'EOF'
+          cat > "$RUNNER_TEMP/locked-chromium.mjs" <<'EOF'
           import { createRequire } from 'node:module';
           const { chromium } = createRequire(`${process.cwd()}/`)('playwright');
           const launch = chromium.launch.bind(chromium);
           chromium.launch = ({ channel, ...options } = {}) => launch(options);
           EOF
+
+      - name: Legacy progress, campaign locks and persistent encounters
+        run: |
+          node scripts/returning.ts
+          node scripts/encounter.ts
+          QA_ONLY=blackout- node --import "$RUNNER_TEMP/locked-chromium.mjs" scripts/qa-browser.mjs
+
+      - name: Portable offline campaign
+        run: |
+          work=$(mktemp -d "$RUNNER_TEMP/blackout.XXXXXX")
           AUDIT="$work/routes.json" node scripts/mastery.ts
           node scripts/portable.mjs "$work/game.html"
-          node --import "$work/locked-chromium.mjs" scripts/campaign.mjs "$work/game.html" "$work/routes.json"
+          node --import "$RUNNER_TEMP/locked-chromium.mjs" scripts/campaign.mjs "$work/game.html" "$work/routes.json"
+
+      # Replays every solution in real time (about 6.5 minutes of play). The script
+      # owns its server: free port, closed on exit. Screenshots stay out of docs/media.
+      - name: Browser smoke
+        timeout-minutes: 15
+        env:
+          SMOKE_PORT: 0
+          VW: 1280
+          VH: 720
+        run: SHOTS="$RUNNER_TEMP/smoke-shots" node --import "$RUNNER_TEMP/locked-chromium.mjs" scripts/smoke.mjs

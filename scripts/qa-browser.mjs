@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { serve } from './serve.mjs';
 
 const sol = JSON.parse(readFileSync(new URL('./solutions.json', import.meta.url), 'utf8'));
+const SAVE = 'teachmode.save.v3';
 const PORT = +(process.env.QA_PORT ?? 4318), ORIGIN = `http://127.0.0.1:${PORT}`, url = `${ORIGIN}/index.html`;
 const SHOTS = process.env.SHOTS ?? '';
 if (process.env.QA_SHOTS && !SHOTS) throw new Error('QA_SHOTS was replaced: pass the output folder as SHOTS=<folder>');
@@ -220,7 +221,7 @@ await phase('pause-menu', async (page) => {
   check(await screen(page) === 'pause', 'dock delay ran through the pause menu');
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => window.__teach.screen === 'won', null, { timeout: 5000 });
-  const w = await T(page, () => ({ n: window.__writes.filter((k) => k === 'teachmode.save.v2').length, unlocked: window.__teach.unlocked }));
+  const w = await T(page, (key) => ({ n: window.__writes.filter((k) => k === key).length, unlocked: window.__teach.unlocked }), SAVE);
   check(w.n === 1 && w.unlocked === 2, `pausing in the dock delay: save written ${w.n} times, unlocked ${w.unlocked}`);
 });
 
@@ -366,7 +367,7 @@ await phase('tabs-toast-select', async (page, context, local) => {
   await p2.goto(url); await p2.waitForFunction(() => window.__teach?.screen === 'title');
   await playToDock(page, 'BOOT SEQUENCE'); await playToDock(page, 'HOLD');
   await playToDock(p2, 'BOOT SEQUENCE');
-  const stored = JSON.parse(await T(page, () => localStorage.getItem('teachmode.save.v2')));
+  const stored = await T(page, (key) => JSON.parse(localStorage.getItem(key)), SAVE);
   check(stored.unlocked >= 3 && stored.best.HOLD, `second tab overwrote the first tab's progress: ${JSON.stringify(stored)}`);
   // the first tab picks up the other tab's save (storage event)
   check(await T(page, () => window.__teach.unlocked) >= 3, 'first tab lost its unlock');
@@ -374,11 +375,70 @@ await phase('tabs-toast-select', async (page, context, local) => {
   await p2.close();
 }, { init: STROKE_SPY });
 
+await phase('blackout-legacy-tab', async (page, context, local) => {
+  const legacy = await context.newPage(); watch(legacy, local);
+  await legacy.goto(url);
+  const v2 = JSON.stringify({ v: 2, chapter: 'blackout', unlocked: 5,
+    best: { INDUCTION: { gears: 2, time: 6, takes: 0 } } });
+  const writeOld = (raw) => T(legacy, (s) => localStorage.setItem('teachmode.save.v2', s), raw);
+  await writeOld(v2);
+  await page.reload();
+  check(await T(page, () => window.__teach.unlocked === 5 && window.__teach.best.INDUCTION?.gears === 2), 'tagged v2 migration');
+  // A 20-room tab only understands original names. It can rewrite v2 even before our next win.
+  const original = JSON.stringify({ v: 2, unlocked: 2, best: { 'BOOT SEQUENCE': { gears: 1, time: 9, takes: 0 } } });
+  await writeOld(original);
+  await page.reload();
+  check(await T(page, () => window.__teach.best.INDUCTION?.gears === 2), 'legacy write erased migrated mission');
+  await page.keyboard.press('Space'); await toIris(page); await extract(page);
+  check(await T(page, () => localStorage.getItem('teachmode.save.v2')) === original, 'campaign wrote to legacy v2');
+  await writeOld(JSON.stringify({ v: 2, unlocked: 1, best: {} }));
+  await page.reload();
+  check(await T(page, () => window.__teach.unlocked >= 5 && window.__teach.best.INDUCTION?.gears === 2 &&
+    Object.keys(window.__teach.best).length >= 2), 'legacy tab erased BLACKOUT progress');
+  await legacy.close();
+});
+
+await phase('blackout-stale-card', async (page) => {
+  await page.keyboard.press('KeyB'); await frames(page);
+  // No animation frame between leaving rehearsal, opening the campaign and clicking the old card.
+  await T(page, () => {
+    const card = window.__teach.buttons.find((b) => b.label === 'CARD 36');
+    for (const code of ['Escape', 'KeyL']) {
+      for (const type of ['keydown', 'keyup']) window.dispatchEvent(new KeyboardEvent(type, { code }));
+    }
+    document.getElementById('game').dispatchEvent(new MouseEvent('mousedown', {
+      clientX: card.x + card.w / 2, clientY: card.y + card.h / 2, button: 0,
+    }));
+  });
+  check(await screen(page) === 'select', 'stale rehearsal card opened locked mission 36');
+  await clickLabel(page, 'CARD 1');
+  check(await T(page, () => window.__teach.sim.def.name === 'BOOT SEQUENCE'), 'unlocked campaign card did not start');
+});
+
+await phase('blackout-encounters', async (page) => {
+  const assignments = () => T(page, () => {
+    const a = window.__teach, plan = [];
+    for (let i = 0; i < a.levelCount; i++) {
+      a.startLevel(i);
+      if (a.sim.roll !== 1) plan.push([i, a.sim.roll]);
+    }
+    return plan;
+  });
+  await page.keyboard.press('Space');
+  const plan = await assignments();
+  check(plan.length === 4, 'expected four encounters');
+  await page.addInitScript(() => { Math.random = () => 0.875; });
+  await page.reload();
+  check(JSON.stringify(await assignments()) === JSON.stringify(plan), 'encounter missions or targets changed on reload');
+  await playToDock(page, 'BOOT SEQUENCE');
+  await page.reload();
+  check(JSON.stringify(await assignments()) === JSON.stringify(plan), 'saving a win changed the plan');
+});
+
 // 7a3. rehearsal opens every mission but must never write progress: not on a win, at the end screen, back on the title,
 // or after a reload. The same wins in the campaign must write, which proves the probe works.
 await phase('rehearsal-no-save', async (page) => {
-  const SAVE = 'teachmode.save.v2';
-  await T(page, (k) => localStorage.setItem(k, JSON.stringify({ v: 2, chapter:'blackout', unlocked: 3, best: { 'BOOT SEQUENCE': { gears: 1, time: 99, takes: 0 } } })), SAVE);
+  await T(page, () => localStorage.setItem('teachmode.save.v2', JSON.stringify({ v: 2, chapter:'blackout', unlocked: 3, best: { 'BOOT SEQUENCE': { gears: 1, time: 99, takes: 0 } } })));
   await page.reload(); await page.waitForFunction(() => window.__teach?.screen === 'title');
   await spyWrites(page);
   const progress = () => T(page, () => JSON.stringify({ stored: Object.entries({ ...localStorage }).sort(), unlocked: window.__teach.unlocked, best: window.__teach.best }));
@@ -658,7 +718,7 @@ await phase('low-fps', async (page) => {
   }
 });
 
-// 8. full flow: win -> NEXT; last level -> FINISH -> end -> select; best result + unlock persisted (v2 round trip)
+// 8. full flow: win -> NEXT; last level -> FINISH -> end -> select; best result + unlock persisted
 await phase('flow-and-save', async (page) => {
   await playToDock(page, 'HOLD');
   await page.waitForFunction(() => window.__teach.screen === 'won', null, { timeout: 5000 });
@@ -701,10 +761,10 @@ await phase('flow-and-save', async (page) => {
 
 // 9. corrupt / foreign localStorage values (save + settings) never break the game
 await phase('corrupt-storage', async (page) => {
-  await T(page, () => {
-    localStorage.setItem('teachmode.save.v2', JSON.stringify({ v: 2, unlocked: 'lots', best: { HOLD: { gears: '3' }, STEP: null, 'BOOT SEQUENCE': { gears: 2, time: 3, takes: 0 } } }));
+  await T(page, (key) => {
+    localStorage.setItem(key, JSON.stringify({ v: 3, unlocked: 'lots', best: { HOLD: { gears: '3' }, STEP: null, 'BOOT SEQUENCE': { gears: 2, time: 3, takes: 0 } } }));
     localStorage.setItem('teachmode.settings.v1', JSON.stringify({ volume: 'loud', music: 7, shake: 9, reducedFlash: 'yes', musicOn: 0, extra: { a: 1 } }));
-  });
+  }, SAVE);
   await page.reload(); await page.waitForFunction(() => window.__teach?.screen === 'title');
   const st = await T(page, () => ({ s: window.__teach.settings, u: window.__teach.unlocked, b: window.__teach.best }));
   check(st.s.volume === 0.8 && st.s.music === 1 && st.s.shake === 1 && st.s.reducedFlash === false && st.s.musicOn === true, `settings not sanitised ${JSON.stringify(st.s)}`);
@@ -712,7 +772,7 @@ await phase('corrupt-storage', async (page) => {
   await page.keyboard.press('KeyL'); await page.keyboard.press('Enter'); await sleep(100); // audio starts with these settings
   check(await screen(page) === 'play', 'game did not start after corrupt settings');
   for (const raw of ['null', '"x"', '[]', '{', '1e999']) {
-    await T(page, (r) => { localStorage.setItem('teachmode.save.v2', r); localStorage.setItem('teachmode.settings.v1', r); }, raw);
+    await T(page, ([k, r]) => { localStorage.setItem(k, r); localStorage.setItem('teachmode.settings.v1', r); }, [SAVE, raw]);
     await page.reload(); await page.waitForFunction(() => window.__teach?.screen === 'title');
     check(await T(page, () => window.__teach.unlocked === 1 && !Object.keys(window.__teach.best).length && window.__teach.settings.volume === 0.8), `stored ${raw} did not fall back to defaults`);
   }
