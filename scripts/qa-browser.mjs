@@ -384,6 +384,7 @@ await phase('blackout-legacy-tab', async (page, context, local) => {
   await writeOld(v2);
   await page.reload();
   check(await T(page, () => window.__teach.unlocked === 5 && window.__teach.best.INDUCTION?.gears === 2), 'tagged v2 migration');
+  check(await T(page, () => localStorage.getItem('teachmode.save.v2')) === v2, 'migration changed v2');
   // A 20-room tab only understands original names. It can rewrite v2 even before our next win.
   const original = JSON.stringify({ v: 2, unlocked: 2, best: { 'BOOT SEQUENCE': { gears: 1, time: 9, takes: 0 } } });
   await writeOld(original);
@@ -393,8 +394,8 @@ await phase('blackout-legacy-tab', async (page, context, local) => {
   check(await T(page, () => localStorage.getItem('teachmode.save.v2')) === original, 'campaign wrote to legacy v2');
   await writeOld(JSON.stringify({ v: 2, unlocked: 1, best: {} }));
   await page.reload();
-  check(await T(page, () => window.__teach.unlocked >= 5 && window.__teach.best.INDUCTION?.gears === 2 &&
-    Object.keys(window.__teach.best).length >= 2), 'legacy tab erased BLACKOUT progress');
+  check(await T(page, () => window.__teach.unlocked === 5 && window.__teach.best.INDUCTION?.gears === 2 &&
+    window.__teach.best['BOOT SEQUENCE']?.gears === 3), 'legacy tab erased BLACKOUT progress');
   await legacy.close();
 });
 
@@ -433,6 +434,14 @@ await phase('blackout-encounters', async (page) => {
   await playToDock(page, 'BOOT SEQUENCE');
   await page.reload();
   check(JSON.stringify(await assignments()) === JSON.stringify(plan), 'saving a win changed the plan');
+  await T(page, (key) => {
+    const data = JSON.parse(localStorage.getItem(key));
+    data.encounters = { HOLD: -1 };
+    localStorage.setItem(key, JSON.stringify(data));
+  }, SAVE);
+  await page.reload();
+  const repaired = await T(page, (key) => JSON.parse(localStorage.getItem(key)), SAVE);
+  check(Object.keys(repaired.encounters).length === 4 && repaired.best['BOOT SEQUENCE'].gears === 3, 'invalid plan repair');
 });
 
 // 7a3. rehearsal opens every mission but must never write progress: not on a win, at the end screen, back on the title,
@@ -614,7 +623,7 @@ await phase('mouse-buttons', async (page) => {
   await page.mouse.click(b.x + b.w / 2, b.y + b.h / 2, { button: 'middle' }); await sleep(100);
   check(await screen(page) === 'title', 'middle-click pressed SETTINGS');
   // double-click on NEXT with both presses before the next render (a slow frame): exactly one level forward
-  await T(page, () => { localStorage.setItem('teachmode.save.v2', JSON.stringify({ v: 2, unlocked: 36, best: {} })); });
+  await T(page, (key) => localStorage.setItem(key, JSON.stringify({ v: 3, unlocked: 36, best: {} })), SAVE);
   await page.reload(); await page.waitForFunction(() => window.__teach?.screen === 'title');
   await T(page, () => { window.__teach.startLevel(2); window.__teach.sim.status = 'won'; });
   await page.waitForFunction(() => window.__teach.screen === 'won'); await frames(page, 2);

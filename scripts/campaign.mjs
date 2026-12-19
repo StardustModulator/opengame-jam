@@ -68,7 +68,10 @@ try {
    if(state.screen!=='won'||state.gears!==3||!state.memory)throw Error(`${r.name} ${JSON.stringify(state)}`);
    threats+=Number(state.purged);duets+=Number(state.synced);
    if(r.mission%6===0){console.log('Campaign clear through',r.mission,r.name);await shot(`sector-${r.mission/6}`);}
-   await p.keyboard.press('Enter');
+   // Resume halfway through. The four breaches must span the same campaign across reloads.
+   if(r.mission===18){
+     await p.reload();await p.evaluate(()=>advance(10));await p.keyboard.press('Space');
+   }else await p.keyboard.press('Enter');
  }
  await p.evaluate(()=>advance(145));await shot('reunited');
  assert(await p.evaluate(()=>window.ending));assert.equal(threats,4);assert.equal(duets,11);

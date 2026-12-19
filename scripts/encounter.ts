@@ -19,6 +19,8 @@ const restore = (encounters: unknown) => loadBlackout(LEVELS, JSON.stringify({
 }))!;
 const saved = restore(plan);
 assert.deepEqual(saved.encounters, plan);
+const other = restore({ STACK: 0.1, RELAY: 0.2, SHAFT: 0.3, 'DEAD DROP': 0.1 });
+assert.deepEqual(mergeSave(saved, other).encounters, other.encounters, 'keep one complete stored draw across tabs');
 for (const bad of [
   null, [], 'invalid', { STACK: 0 }, { ...plan, SHAFT: 0.2 },
   { ...plan, STACK: -1 }, { ...plan, STACK: 1/3 }, { ...plan, STACK: '0' }, { ...plan, STACK: null },

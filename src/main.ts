@@ -46,12 +46,13 @@ function syncSave() {
   try {
     const stored = readSave();
     if (stored) save = mergeSave(save, stored);
-    return !!stored;
-  } catch { return false; } // storage may be blocked
+    return stored;
+  } catch { return undefined; } // storage may be blocked
 }
 function persist() {
-  syncSave(); // another tab may have won or started the campaign since our last read
   save.encounters ??= drawEncounters();
+  // Read before writing, so a stale tab keeps the stored draw and any newer scores.
+  if (syncSave() === undefined) return;
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch { /* keep playing in memory */ }
 }
 // Snapshot legacy progress before a legacy tab can overwrite it. Fresh profiles stay unwritten until play.
@@ -77,8 +78,9 @@ let selIndex = 0, menuIndex = 0;
 let mouse = { x: -1, y: -1 };
 interface Btn { x: number; y: number; w: number; h: number; act: () => void; label?: string; }
 let buttons: Btn[] = [];
-let buttonsScreen = '';
-const buttonScreen = () => screen === 'select' && rehearsal ? 'rehearsal' : screen;
+let renderedMenu = '';
+// Escape then L can switch maps before the next frame, with both screens named 'select'.
+const activeMenu = () => screen === 'select' && rehearsal ? 'rehearsal' : screen;
 
 const JUMP = ['Space', 'KeyW', 'ArrowUp'];
 // Space/arrows would scroll a host page; Tab would move focus off the canvas (keys then stop reaching the game);
@@ -113,7 +115,7 @@ cv.addEventListener('mousedown', (e) => {
   if (e.button !== 0) return; // right/middle click opens the context menu / autoscroll, it must not press buttons
   // the button list is rebuilt each frame: after a click or key changed the screen, it belongs to the old screen
   // until the next render (a fast double-click on NEXT used to skip a level at low frame rates)
-  if (buttonsScreen !== buttonScreen()) return;
+  if (renderedMenu !== activeMenu()) return;
   for (const b of buttons) if (e.clientX >= b.x && e.clientX <= b.x + b.w && e.clientY >= b.y && e.clientY <= b.y + b.h) { sfx.ui(); b.act(); return; }
   if (screen === 'title') goSelect();
 });
@@ -397,7 +399,7 @@ function background() {
 function render() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ui = Math.max(0.7, Math.min(1.8, Math.min(cw / 1500, ch / 860)));
-  buttons = []; buttonsScreen = buttonScreen();
+  buttons = []; renderedMenu = activeMenu();
   if(screen!=='title' && screen!=='select')background();
   if ((screen === 'play' || screen === 'pause' || screen === 'won') && sim) renderLevel(sim);
   if (screen === 'title') renderTitle();

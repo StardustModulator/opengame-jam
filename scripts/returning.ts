@@ -16,7 +16,7 @@ for(let n=1;n<=prior.length;n++){
 for(let n=1;n<=names.length;n++){
  const current={v:2,chapter:'blackout',unlocked:n,best:{}};
  const restored=loadSave(names,JSON.stringify(current),null);
- assert.equal(restored.unlocked,n);assert.equal(mergeSave(restored,restored).unlocked,n);
+ assert.equal(restored.unlocked,n);assert.deepEqual(mergeSave(restored,restored),restored);
  assert.equal(restored.v,3);
  assert.deepEqual(loadBlackout(LEVELS,JSON.stringify(restored)),restored);
 }
