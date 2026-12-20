@@ -1,0 +1,256 @@
+===== opengame --help
+OpenGame CLI 0.13.30
+
+Usage: opengame <command> [options]
+
+Commands
+  deploy     Build, check and upload a private preview, then review
+  publish    Publish a release that passed review
+  status     Show this folder's latest deploy and its findings
+  open       Open the game's private page in your browser
+  login      Sign in through your browser
+
+More commands: opengame help <command>
+  init, dev, vendor, check, logout, limits, whoami, games, deployments, releases, rollback, unpublish, restore, delete, details, related, handle, jam, media, banner, share-image, updates, achievements, stats, link, pull, token, upgrade, version, submit, jams, setup, skills
+
+Get started
+  opengame init .       Write opengame.json for your game
+  opengame check .      Find problems before you upload
+  opengame dev .        Play it locally with the platform's headers
+  opengame deploy .     Upload a private preview
+
+Exit codes
+  0  Done
+  1  A check refused the game
+  2  Fix the command or opengame.json
+  3  Sign in, or use another token
+  4  An allowance is used; wait, then run it again
+  5  Our side or the network; the game is fine
+  6  Run opengame upgrade
+  7  OpenGame is not open to creators yet
+  75  A page media file is still being checked
+
+Environment
+  OPENGAME_UPLOAD_RESUME_ROUNDS, OPENGAME_API_URL, OPENGAME_TOKEN, OPENGAME_CREDENTIAL_STORE, XDG_CONFIG_HOME, HTTPS_PROXY, NO_COLOR, OPENGAME_REDUCED_MOTION, COLORTERM, COLORFGBG, OPENGAME_DEBUG, OPENGAME_UPDATE_NOTICE, OPENGAME_SKILLS_AUTO, CLAUDE_CONFIG_DIR, CODEX_HOME, NODE_ENV
+
+Run opengame <command> --help for its options and details. Use --json for every exit code and variable in full.
+===== opengame setup --help
+opengame setup [options]
+
+Install the OpenGame skills for your coding agents and keep them updated with the CLI. Other commands also do it on first run and after an update.
+
+Options
+  --agent <claude|codex|cursor|opencode>  Comma-separated agents to install for. Detected when omitted.
+  --no-skills                             Stop installing and updating the skills, removing nothing. opengame setup turns it back on.
+  --json                                  Print one formatted JSON result or error, including notices and findings.
+  --jsonl                                 Stream one JSON event per line. The last line is a result or an error.
+  --human                                 Print for a person even when a coding agent's variable such as CLAUDECODE is set. Prompts still need a terminal.
+  --help, -h                              Show this help.
+
+Examples
+  opengame setup
+  opengame setup --agent codex,cursor
+  opengame setup --no-skills
+
+Use --json for structured output.
+===== opengame deploy --help
+opengame deploy [dir] [options]
+
+Build, check and upload a release, then return with the address of its deployment page, where the checks run and the private preview plays once they pass. Add --wait to stay until they finish. Once the preview is ready, the achievements opengame.json declares are saved by deploy --wait or by the next opengame status in this folder. Removing an achievement from opengame.json does not switch it off. To retire one, run opengame achievements retire <id> and take it out of opengame.json too, since a deploy that still declares it turns it back on. Unlocks are never deleted.
+
+Options
+  --title <value>                    Title when deploy creates a missing manifest. Auto when left out.
+  --description <value>              Description when deploy creates a missing manifest. Auto when left out.
+  --genre <value>                    Genre when deploy creates a missing manifest. Auto when left out.
+  --kind <game|world|decomp|mod>     Kind when deploy creates a missing manifest. Without it, a game.
+  --based-on <value>                 The game a decomp or a mod is made from, as in --based-on "Doom" when deploy creates a missing manifest. Required for a decomp or a mod, and not allowed for a game or a world.
+  --output <value>                   Static build folder when deploy creates a missing manifest.
+  --vendor                           Download dependencies from approved sources at the exact versions your code names into the packaging copy, with hashes and licenses.
+  --dry-run                          Build, check and package without uploading. With --no-build, check and package only. Like a deploy, it writes opengame.json first when the folder has none.
+  --no-build                         Skip the build command in opengame.json and package build.output as it is, when the export is already built and its command cannot run here, such as a Godot or Emscripten toolchain on another machine. A command that changes the export, such as one that adds the SDK, is skipped too.
+  --no-install                       Build with what is installed. Without it, when package.json names packages that are not installed and the folder has no node_modules yet, deploy installs them from the lockfile beside package.json (npm ci, pnpm install --frozen-lockfile, yarn install or bun install). Otherwise it stops and names the install command to run, and where.
+  --idempotency-key <value>          Retry key. Reuse it to resume one deploy; a new one starts another.
+  --metadata <preserve|local>        preserve keeps newer website edits to the title, description and other product fields. local replaces them with opengame.json.
+  --wait                             Stay until the checks finish, up to 300 seconds, and exit with their outcome. For CI that needs the result as an exit code.
+  --no-wait                          Return once the upload is in. This is the default; the flag remains so older scripts keep working.
+  --timeout <value>                  With --wait, stop watching after this many seconds (at most 300), exiting 5 with the checks still running. Setting it implies --wait.
+  --notes <value>                    What changed in this version, shown on the game's Updates tab once it is live. Markdown works; links aren't allowed, and the notes are checked before anything uploads. A person at a terminal deploying a new version is asked for these; anyone else passes them here or not at all.
+  --notes-file <value>               Read --notes from a file, such as CHANGES.md.
+  --update-title <value>             A short headline for this version's update, such as "Rebalanced pacing", shown above its notes on the Updates tab.
+  --minor                            Release this version as a minor update, numbered after the last published release (1.2, then 1.3): new content, levels, features or balance changes. This is the default: a deploy without --major or --patch is a minor. A game's first published release is 1.0 whatever the kind, and a deploy that is never published gets no number.
+  --patch                            Release this version as a patch (1.2, then 1.2.1): fixes only, with nothing players would notice as new.
+  --major                            Release this version as a major update (1.4, then 2.0): a big new version players should notice, such as a new mode, a rebuilt world or a sequel-sized change. A person at a terminal deploying a new version is asked which kind it is; anyone else passes a flag or gets a minor.
+  --publish                          Wait for the checks and review, then publish the release the moment review passes, first publish included, and print the address to share. Implies --wait. The details are the ones opengame publish would send without flags; the jam's track and models come from the flags below.
+  --no-jam                           With --publish: Publish to the gallery, not the jam. Refused while a new game or an update goes on OpenGame only as a jam entry.
+  --track <value>                    With --publish: The jam track, when the release enters the jam. opengame jams <slug> lists them.
+  --models <value>                   With --publish: Comma-separated models the game was made with, from the jam's form.
+  --sponsor <value>                  With --publish: Comma-separated sponsor tracks to enter.
+  --sponsor-email <value>            With --publish: The email of the account you used at each sponsor, as sponsor=email, separated by commas.
+  --sponsor-post <value>             With --publish: A link to your post on X about the game, for a sponsor track that asks for one, such as Meshy's, as sponsor=link, separated by commas. opengame jams <slug> says which tracks ask.
+  --banner-style <directed|classic>  With --publish: How the banner OpenGame draws for the game is made. Without it, the game's own choice, or your account's default. directed: art directed in several passes from the game's frames and code, in a few minutes. classic: one picture made from its frames.
+  --token-stdin                      Read the token from stdin instead of OPENGAME_TOKEN or the saved login.
+  --json                             Print one formatted JSON result or error, including notices and findings.
+  --jsonl                            Stream one JSON event per line. The last line is a result or an error.
+  --human                            Print for a person even when a coding agent's variable such as CLAUDECODE is set. Prompts still need a terminal.
+  --help, -h                         Show this help.
+
+For Unity, Kaigen and large-game exports only
+  --external-assets <value>          Asset plan JSON naming its kind, or auto. For a large export, --external-assets auto is the same as a plan of {"delivery":"large-game-v1","assets":"auto"}: opengame chooses which files to send separately. For Kaigen: {"delivery":"kaigen-assets-v1","assets":["cooked/","oc_heads/"]}, where a path ending in / takes every eligible file under it. Any account can use either plan; the server checks every plan again.
+  --unity-assets <value>             Unity asset plan JSON: {"assets":["Build/game.data"]}. The same as --external-assets for a Unity plan. Paths are relative to the export root; the server checks the plan again.
+  --accept-statement <value>         No longer needed: no asset plan asks for a statement. Accepted and ignored, so a command written for an older CLI still runs.
+
+Examples
+  opengame deploy .
+  opengame deploy . --notes "Faster waves and a calmer screen shake"
+  opengame deploy . --notes-file CHANGES.md
+  opengame deploy . --patch --notes "Fixed the save button"
+  opengame deploy . --major --update-title "Season two"
+  opengame deploy . --dry-run
+  opengame deploy . --no-build
+  opengame deploy . --wait --json
+  opengame deploy . --publish --json
+
+Use --json for structured output.
+===== opengame login --help
+opengame login [options]
+
+Sign in through your browser.
+
+Options
+  --no-browser           Print the URL instead of opening a browser.
+  --device-name <value>  Name shown on the approval page and in settings. Defaults to this machine's hostname and today's date.
+  --no-wait              Print the URL and code, then exit 3 with next: opengame login --continue. The default in agent mode.
+  --wait                 Wait for the browser approval even in agent mode, where login and --continue otherwise return without it.
+  --continue             Finish a login started with --no-wait. In agent mode it waits up to 10 seconds, then exits 3 if access is not allowed yet; run it again.
+  --force                Replace a saved login that still works.
+  --json                 Print one formatted JSON result or error, including notices and findings.
+  --jsonl                Stream one JSON event per line. The last line is a result or an error.
+  --human                Print for a person even when a coding agent's variable such as CLAUDECODE is set. Prompts still need a terminal.
+  --help, -h             Show this help.
+
+Examples
+  opengame login
+  opengame login --no-wait --json
+  opengame login --continue --json
+
+Use --json for structured output.
+===== opengame status --help
+opengame status [dir] [options]
+
+Show the most recent deploy for this folder, with its findings. Finishes saving its declared achievements if the deploy could not. Removing an achievement from opengame.json does not switch it off. To retire one, run opengame achievements retire <id> and take it out of opengame.json too, since a deploy that still declares it turns it back on. Unlocks are never deleted.
+
+Options
+  --watch            Follow the deploy until it is ready, refused, or the watch window closes.
+  --timeout <value>  Stop watching after this many seconds (at most 300), exiting 5 with the checks still running.
+  --token-stdin      Read the token from stdin instead of OPENGAME_TOKEN or the saved login.
+  --json             Print one formatted JSON result or error, including notices and findings.
+  --jsonl            Stream one JSON event per line. The last line is a result or an error.
+  --human            Print for a person even when a coding agent's variable such as CLAUDECODE is set. Prompts still need a terminal.
+  --help, -h         Show this help.
+
+Examples
+  opengame status . --watch
+
+Use --json for structured output.
+===== opengame submit --help
+opengame submit [dir] [options]
+
+Send one release to review that was not sent by itself. A deploy goes to review by itself once it is ready, and the jam is entered on its deploy's page, so this is only for a build that was not sent: a QA game (--qa), a build deployed before reviews started by themselves, or one whose deploy token could not replace a jam entry. A release already in review keeps its submission, and jam answers given here are not used. A person who names no jam answer is given the deploy's page, and nothing is sent.
+
+Options
+  --release <value>             The release id to submit: releaseId from opengame status --json once the deploy is ready, or from opengame deployments --json. Agents must name it.
+  --jam <value>                 The jam slug to enter, from opengame jams. A jam takes a release whose deploy began between entries opening and entries closing. A release already in review is entered on the deploy's page, not here. A build deployed before entries opened cannot enter, so deploy again once they do.
+  --no-jam                      Submit without a jam. Refused while submissions go to a jam, which opengame jams shows; a mod or a decomp publishes outside the jam from its deploy's page.
+  --qa                          Send to review for the QA destination: no jam, and published unlisted once a reviewer approves it. The account needs a QA grant from an OpenGame owner. Takes no jam flags.
+  --track <value>               The jam track. opengame jams <slug> lists them.
+  --models <value>              Comma-separated models the game was made with, from the jam's form.
+  --sponsor <value>             Comma-separated sponsor tracks to enter.
+  --evidence-<sponsor> <value>  What that sponsor's model did in the game, one flag per sponsor, for example --evidence-fal.
+  --sponsor-post <value>        A link to your post on X about the game, for a sponsor track that asks for one, such as Meshy's, as sponsor=link, separated by commas.
+  --yes                         Skip the confirmation a person is asked for.
+  --idempotency-key <value>     Retry key. Reuse it to check on one submission; a new one starts another.
+  --no-wait                     Return once sent, without waiting for you to confirm the details in the browser.
+  --no-browser                  Print the URL instead of opening a browser.
+  --token-stdin                 Read the token from stdin instead of OPENGAME_TOKEN or the saved login.
+  --json                        Print one formatted JSON result or error, including notices and findings.
+  --jsonl                       Stream one JSON event per line. The last line is a result or an error.
+  --human                       Print for a person even when a coding agent's variable such as CLAUDECODE is set. Prompts still need a terminal.
+  --help, -h                    Show this help.
+
+Examples
+  opengame submit
+  opengame submit --release <id> --no-jam --json
+  opengame submit --release <id> --qa --json
+  opengame submit --release <id> --jam <slug> --track rpg --models claude,fal --sponsor fal --evidence-fal "All prop textures"
+
+Use --json for structured output.
+===== opengame publish --help
+opengame publish [dir] [options]
+
+Publish the linked game's release that passed review, as Confirm and publish does on its deploy's page, then follow it until it is live and print the address to share. Each detail left out is what that page would have sent: the game's words and genre, and review's choice for anything the deploy left to Auto. An update of a game that is already live publishes with no command once it passes review, so this is for a first publish, or a release that waits for a detail only you can give, such as the jam's track. Needs a token with submit; opengame login has it.
+
+Options
+  --game <value>                          A game ID or public ID from opengame games, instead of this folder's linked game.
+  --release <value>                       The release to publish, as releaseId from opengame status --json. Refused when it is not the game's newest review.
+  --wait                                  When review is still running, wait for it (up to 30 minutes) and publish the moment it passes.
+  --title <value>                         The title, when the deploy guessed it and review offers a better one. To change a game's title, use opengame details.
+  --tagline <value>                       The tagline, when the game has none yet.
+  --description <value>                   The description, 40 to 1000 characters, when the game still has the placeholder. Without it, review's when it wrote one.
+  --keep-words                            Keep your title, tagline and description as you wrote them, not the tidied copy review offers on a first publish.
+  --genre <value>                         A genre slug. Without it, the genre the game was deployed with, or review's choice when the deploy left it to Auto.
+  --subgenre <value>                      A subgenre slug under that genre, or none.
+  --controller <yes|no>                   Whether the game supports a gamepad.
+  --players <single|private|online|auto>  Without it, what opengame.json said, or review's reading when it left players to Auto. single: played alone. private: friends join by a code or a link. online: players are matched with strangers.
+  --min-players <value>                   With --players private or online, the fewest players a session needs, 1 to 16. 1 when it can also be played alone. Defaults to 2.
+  --max-players <value>                   With --players private or online, the most players in one session, 2 to 16.
+  --related <value>                       Your other games to show on this game's page under Related games, separated by commas, each by its slug, public id or address, as in --related og-snipes,og-shotguns. Up to 8. Without it, the related list in opengame.json when this folder's game is published; without that, the game's links stay as they are.
+  --no-jam                                Publish to the gallery, not the jam. Refused while a new game or an update goes on OpenGame only as a jam entry.
+  --track <value>                         The jam track, when the release enters the jam. opengame jams <slug> lists them.
+  --models <value>                        Comma-separated models the game was made with, from the jam's form.
+  --sponsor <value>                       Comma-separated sponsor tracks to enter.
+  --sponsor-email <value>                 The email of the account you used at each sponsor, as sponsor=email, separated by commas.
+  --sponsor-post <value>                  A link to your post on X about the game, for a sponsor track that asks for one, such as Meshy's, as sponsor=link, separated by commas. opengame jams <slug> says which tracks ask.
+  --banner-style <directed|classic>       How the banner OpenGame draws for the game is made. Without it, the game's own choice, or your account's default. directed: art directed in several passes from the game's frames and code, in a few minutes. classic: one picture made from its frames.
+  --token-stdin                           Read the token from stdin instead of OPENGAME_TOKEN or the saved login.
+  --json                                  Print one formatted JSON result or error, including notices and findings.
+  --jsonl                                 Stream one JSON event per line. The last line is a result or an error.
+  --human                                 Print for a person even when a coding agent's variable such as CLAUDECODE is set. Prompts still need a terminal.
+  --help, -h                              Show this help.
+
+Examples
+  opengame publish
+  opengame publish --wait --json
+  opengame publish --description "Race the rain to the river before the rising water closes every road home." --genre racing-sports --json
+  opengame publish --track rpg --models claude,fal --sponsor fal --sponsor-email fal=you@example.com --json
+
+Use --json for structured output.
+===== opengame whoami --help
+opengame whoami [options]
+
+Show the account and permissions for this token.
+
+Options
+  --token-stdin  Read the token from stdin instead of OPENGAME_TOKEN or the saved login.
+  --json         Print one formatted JSON result or error, including notices and findings.
+  --jsonl        Stream one JSON event per line. The last line is a result or an error.
+  --human        Print for a person even when a coding agent's variable such as CLAUDECODE is set. Prompts still need a terminal.
+  --help, -h     Show this help.
+
+Use --json for structured output.
+===== opengame jams --help
+opengame jams [slug] [options]
+
+List open jams, or show one jam's tracks and flags.
+
+Options
+  --token-stdin  Read the token from stdin instead of OPENGAME_TOKEN or the saved login.
+  --json         Print one formatted JSON result or error, including notices and findings.
+  --jsonl        Stream one JSON event per line. The last line is a result or an error.
+  --human        Print for a person even when a coding agent's variable such as CLAUDECODE is set. Prompts still need a terminal.
+  --help, -h     Show this help.
+
+Examples
+  opengame jams
+  opengame jams <slug> --json
+
+Use --json for structured output.

@@ -1,0 +1,602 @@
+{
+  "type": "result",
+  "command": "jams",
+  "data": {
+    "form": {
+      "formVersion": 1,
+      "jam": {
+        "slug": "global-ai-game-jam-2026",
+        "name": "Game Jam #1",
+        "state": "open",
+        "acceptingEntries": true,
+        "startsAt": "2026-11-18T05:00:00.000Z",
+        "endsAt": "2026-12-19T08:00:00.000Z",
+        "rulesUrl": "https://opengame.io/rules",
+        "tracks": [
+          {
+            "key": "shooter-survival",
+            "name": "Shooter & survival",
+            "kind": "theme"
+          },
+          {
+            "key": "action-adventure",
+            "name": "Action & adventure",
+            "kind": "theme"
+          },
+          {
+            "key": "rpg",
+            "name": "RPG",
+            "kind": "theme"
+          },
+          {
+            "key": "platformer",
+            "name": "Platformer",
+            "kind": "theme"
+          },
+          {
+            "key": "strategy",
+            "name": "Strategy",
+            "kind": "theme"
+          },
+          {
+            "key": "simulation-management",
+            "name": "Simulation & management",
+            "kind": "theme"
+          },
+          {
+            "key": "racing-sports",
+            "name": "Racing & sports",
+            "kind": "theme"
+          },
+          {
+            "key": "fighting",
+            "name": "Fighting",
+            "kind": "theme"
+          },
+          {
+            "key": "puzzle-casual",
+            "name": "Puzzle & casual",
+            "kind": "theme"
+          },
+          {
+            "key": "party-social-sandbox",
+            "name": "Party, social & sandbox",
+            "kind": "theme"
+          },
+          {
+            "key": "elevenlabs",
+            "name": "Best use of the ElevenLabs API",
+            "kind": "sponsor"
+          },
+          {
+            "key": "fal",
+            "name": "Best use of fal",
+            "kind": "sponsor"
+          },
+          {
+            "key": "meshy",
+            "name": "Best use of Meshy AI",
+            "kind": "sponsor"
+          }
+        ],
+        "entriesPerCreator": 2,
+        "termsVersion": "2026-12-15.3"
+      },
+      "track": {
+        "flag": "--track",
+        "label": "Genre track",
+        "options": [
+          {
+            "value": "shooter-survival",
+            "label": "Shooter & survival",
+            "hint": "FPS, TPS, battle royale, extraction shooters, horror, tactical and looter shooters.",
+            "provider": null,
+            "evidenceLabel": null,
+            "evidenceCharsMax": null,
+            "xPostRequired": false
+          },
+          {
+            "value": "action-adventure",
+            "label": "Action & adventure",
+            "hint": "Hack and slash, action adventure, stealth, beat ’em ups, soulslikes and character action.",
+            "provider": null,
+            "evidenceLabel": null,
+            "evidenceCharsMax": null,
+            "xPostRequired": false
+          },
+          {
+            "value": "rpg",
+            "label": "RPG",
+            "hint": "Action RPGs, JRPGs, CRPGs, MMORPGs, dungeon crawlers, roguelikes and monster collectors.",
+            "provider": null,
+            "evidenceLabel": null,
+            "evidenceCharsMax": null,
+            "xPostRequired": false
+          },
+          {
+            "value": "platformer",
+            "label": "Platformer",
+            "hint": "2D and 3D platformers, precision platformers, Metroidvanias and endless runners.",
+            "provider": null,
+            "evidenceLabel": null,
+            "evidenceCharsMax": null,
+            "xPostRequired": false
+          },
+          {
+            "value": "strategy",
+            "label": "Strategy",
+            "hint": "RTS, turn-based strategy, 4X, tactics, tower defense, MOBAs, auto-battlers and deck-builders.",
+            "provider": null,
+            "evidenceLabel": null,
+            "evidenceCharsMax": null,
+            "xPostRequired": false
+          },
+          {
+            "value": "simulation-management",
+            "label": "Simulation & management",
+            "hint": "Life and farming sims, city builders, tycoons, management, vehicle and flight sims, cozy sims.",
+            "provider": null,
+            "evidenceLabel": null,
+            "evidenceCharsMax": null,
+            "xPostRequired": false
+          },
+          {
+            "value": "racing-sports",
+            "label": "Racing & sports",
+            "hint": "Racing, kart racing, driving, traditional and extreme sports, and sports management.",
+            "provider": null,
+            "evidenceLabel": null,
+            "evidenceCharsMax": null,
+            "xPostRequired": false
+          },
+          {
+            "value": "fighting",
+            "label": "Fighting",
+            "hint": "2D and 3D fighters, arena fighters, platform fighters, wrestling and combat games.",
+            "provider": null,
+            "evidenceLabel": null,
+            "evidenceCharsMax": null,
+            "xPostRequired": false
+          },
+          {
+            "value": "puzzle-casual",
+            "label": "Puzzle & casual",
+            "hint": "Puzzle, match-3, word and trivia, rhythm, idle and incremental, arcade and hypercasual.",
+            "provider": null,
+            "evidenceLabel": null,
+            "evidenceCharsMax": null,
+            "xPostRequired": false
+          },
+          {
+            "value": "party-social-sandbox",
+            "label": "Party, social & sandbox",
+            "hint": "Party games, social deduction, co-op chaos, sandbox and building games, social worlds and UGC.",
+            "provider": null,
+            "evidenceLabel": null,
+            "evidenceCharsMax": null,
+            "xPostRequired": false
+          }
+        ]
+      },
+      "models": {
+        "flag": "--models",
+        "label": "Models used",
+        "min": 1,
+        "options": [
+          {
+            "value": "antigravity",
+            "label": "Antigravity",
+            "hint": "service",
+            "provider": "Google",
+            "evidenceLabel": null,
+            "evidenceCharsMax": null,
+            "xPostRequired": false
+          },
+          {
+            "value": "blender",
+            "label": "Blender",
+            "hint": "3d",
+            "provider": "Blender Foundation",
+            "evidenceLabel": null,
+            "evidenceCharsMax": null,
+            "xPostRequired": false
+          },
+          {
+            "value": "claude",
+            "label": "Claude",
+            "hint": "llm",
+            "provider": "Anthropic",
+            "evidenceLabel": null,
+            "evidenceCharsMax": null,
+            "xPostRequired": false
+          },
+          {
+            "value": "claude-code",
+            "label": "Claude Code",
+            "hint": "service",
+            "provider": "Anthropic",
+            "evidenceLabel": null,
+            "evidenceCharsMax": null,
+            "xPostRequired": false
+          },
+          {
+            "value": "comfyui",
+            "label": "ComfyUI",
+            "hint": "service",
+            "provider": "Comfy Org",
+            "evidenceLabel": null,
+            "evidenceCharsMax": null,
+            "xPostRequired": false
+          },
+          {
+            "value": "cursor",
+            "label": "Cursor",
+            "hint": "service",
+            "provider": "Anysphere",
+            "evidenceLabel": null,
+            "evidenceCharsMax": null,
+            "xPostRequired": false
+          },
+          {
+            "value": "dall-e",
+            "label": "DALL-E",
+            "hint": "image",
+            "provider": "OpenAI",
+            "evidenceLabel": null,
+            "evidenceCharsMax": null,
+            "xPostRequired": false
+          },
+          {
+            "value": "deepseek",
+            "label": "DeepSeek",
+            "hint": "llm",
+            "provider": "DeepSeek",
+            "evidenceLabel": null,
+            "evidenceCharsMax": null,
+            "xPostRequired": false
+          },
+          {
+            "value": "elevenlabs",
+            "label": "ElevenLabs",
+            "hint": "audio",
+            "provider": "ElevenLabs",
+            "evidenceLabel": null,
+            "evidenceCharsMax": null,
+            "xPostRequired": false
+          },
+          {
+            "value": "fal",
+            "label": "fal",
+            "hint": "service",
+            "provider": "fal.ai",
+            "evidenceLabel": null,
+            "evidenceCharsMax": null,
+            "xPostRequired": false
+          },
+          {
+            "value": "flux",
+            "label": "FLUX",
+            "hint": "image",
+            "provider": "Black Forest Labs",
+            "evidenceLabel": null,
+            "evidenceCharsMax": null,
+            "xPostRequired": false
+          },
+          {
+            "value": "gemini",
+            "label": "Gemini",
+            "hint": "llm",
+            "provider": "Google",
+            "evidenceLabel": null,
+            "evidenceCharsMax": null,
+            "xPostRequired": false
+          },
+          {
+            "value": "gemma",
+            "label": "Gemma",
+            "hint": "llm",
+            "provider": "Google",
+            "evidenceLabel": null,
+            "evidenceCharsMax": null,
+            "xPostRequired": false
+          },
+          {
+            "value": "copilot",
+            "label": "GitHub Copilot",
+            "hint": "service",
+            "provider": "GitHub",
+            "evidenceLabel": null,
+            "evidenceCharsMax": null,
+            "xPostRequired": false
+          },
+          {
+            "value": "gpt",
+            "label": "GPT",
+            "hint": "llm",
+            "provider": "OpenAI",
+            "evidenceLabel": null,
+            "evidenceCharsMax": null,
+            "xPostRequired": false
+          },
+          {
+            "value": "grok",
+            "label": "Grok",
+            "hint": "llm",
+            "provider": "xAI",
+            "evidenceLabel": null,
+            "evidenceCharsMax": null,
+            "xPostRequired": false
+          },
+          {
+            "value": "huggingface",
+            "label": "Hugging Face",
+            "hint": "service",
+            "provider": "Hugging Face",
+            "evidenceLabel": null,
+            "evidenceCharsMax": null,
+            "xPostRequired": false
+          },
+          {
+            "value": "hunyuan3d",
+            "label": "Hunyuan3D",
+            "hint": "3d",
+            "provider": "Tencent",
+            "evidenceLabel": null,
+            "evidenceCharsMax": null,
+            "xPostRequired": false
+          },
+          {
+            "value": "ideogram",
+            "label": "Ideogram",
+            "hint": "image",
+            "provider": "Ideogram",
+            "evidenceLabel": null,
+            "evidenceCharsMax": null,
+            "xPostRequired": false
+          },
+          {
+            "value": "kimi",
+            "label": "Kimi",
+            "hint": "llm",
+            "provider": "Moonshot AI",
+            "evidenceLabel": null,
+            "evidenceCharsMax": null,
+            "xPostRequired": false
+          },
+          {
+            "value": "llama",
+            "label": "Llama",
+            "hint": "llm",
+            "provider": "Meta",
+            "evidenceLabel": null,
+            "evidenceCharsMax": null,
+            "xPostRequired": false
+          },
+          {
+            "value": "luma",
+            "label": "Luma",
+            "hint": "3d",
+            "provider": "Luma AI",
+            "evidenceLabel": null,
+            "evidenceCharsMax": null,
+            "xPostRequired": false
+          },
+          {
+            "value": "meshy",
+            "label": "Meshy",
+            "hint": "3d",
+            "provider": "Meshy AI",
+            "evidenceLabel": null,
+            "evidenceCharsMax": null,
+            "xPostRequired": false
+          },
+          {
+            "value": "midjourney",
+            "label": "Midjourney",
+            "hint": "image",
+            "provider": "Midjourney",
+            "evidenceLabel": null,
+            "evidenceCharsMax": null,
+            "xPostRequired": false
+          },
+          {
+            "value": "mistral",
+            "label": "Mistral",
+            "hint": "llm",
+            "provider": "Mistral",
+            "evidenceLabel": null,
+            "evidenceCharsMax": null,
+            "xPostRequired": false
+          },
+          {
+            "value": "modal",
+            "label": "Modal",
+            "hint": "service",
+            "provider": "Modal",
+            "evidenceLabel": null,
+            "evidenceCharsMax": null,
+            "xPostRequired": false
+          },
+          {
+            "value": "muse",
+            "label": "Muse",
+            "hint": "llm",
+            "provider": "Meta",
+            "evidenceLabel": null,
+            "evidenceCharsMax": null,
+            "xPostRequired": false
+          },
+          {
+            "value": "muse-code",
+            "label": "Muse Code",
+            "hint": "service",
+            "provider": "Meta",
+            "evidenceLabel": null,
+            "evidenceCharsMax": null,
+            "xPostRequired": false
+          },
+          {
+            "value": "nano-banana",
+            "label": "Nano Banana",
+            "hint": "image",
+            "provider": "Google",
+            "evidenceLabel": null,
+            "evidenceCharsMax": null,
+            "xPostRequired": false
+          },
+          {
+            "value": "ollama",
+            "label": "Ollama",
+            "hint": "service",
+            "provider": "Ollama",
+            "evidenceLabel": null,
+            "evidenceCharsMax": null,
+            "xPostRequired": false
+          },
+          {
+            "value": "qwen",
+            "label": "Qwen",
+            "hint": "llm",
+            "provider": "Alibaba",
+            "evidenceLabel": null,
+            "evidenceCharsMax": null,
+            "xPostRequired": false
+          },
+          {
+            "value": "qwen-max",
+            "label": "Qwen Max",
+            "hint": "llm",
+            "provider": "Alibaba",
+            "evidenceLabel": null,
+            "evidenceCharsMax": null,
+            "xPostRequired": false
+          },
+          {
+            "value": "replicate",
+            "label": "Replicate",
+            "hint": "service",
+            "provider": "Replicate",
+            "evidenceLabel": null,
+            "evidenceCharsMax": null,
+            "xPostRequired": false
+          },
+          {
+            "value": "rodin",
+            "label": "Rodin",
+            "hint": "3d",
+            "provider": "Deemos",
+            "evidenceLabel": null,
+            "evidenceCharsMax": null,
+            "xPostRequired": false
+          },
+          {
+            "value": "stable-audio",
+            "label": "Stable Audio",
+            "hint": "audio",
+            "provider": "Stability AI",
+            "evidenceLabel": null,
+            "evidenceCharsMax": null,
+            "xPostRequired": false
+          },
+          {
+            "value": "stable-diffusion",
+            "label": "Stable Diffusion",
+            "hint": "image",
+            "provider": "Stability AI",
+            "evidenceLabel": null,
+            "evidenceCharsMax": null,
+            "xPostRequired": false
+          },
+          {
+            "value": "suno",
+            "label": "Suno",
+            "hint": "audio",
+            "provider": "Suno",
+            "evidenceLabel": null,
+            "evidenceCharsMax": null,
+            "xPostRequired": false
+          },
+          {
+            "value": "trellis",
+            "label": "TRELLIS",
+            "hint": "3d",
+            "provider": "Microsoft",
+            "evidenceLabel": null,
+            "evidenceCharsMax": null,
+            "xPostRequired": false
+          },
+          {
+            "value": "tripo",
+            "label": "Tripo",
+            "hint": "3d",
+            "provider": "Tripo AI",
+            "evidenceLabel": null,
+            "evidenceCharsMax": null,
+            "xPostRequired": false
+          },
+          {
+            "value": "udio",
+            "label": "Udio",
+            "hint": "audio",
+            "provider": "Udio",
+            "evidenceLabel": null,
+            "evidenceCharsMax": null,
+            "xPostRequired": false
+          },
+          {
+            "value": "other",
+            "label": "Something else",
+            "hint": "service",
+            "provider": null,
+            "evidenceLabel": null,
+            "evidenceCharsMax": null,
+            "xPostRequired": false
+          }
+        ]
+      },
+      "sponsors": {
+        "flag": "--sponsor",
+        "label": "Sponsor tracks",
+        "options": [
+          {
+            "value": "elevenlabs",
+            "label": "Best use of the ElevenLabs API",
+            "hint": "Voice, sound design or a soundtrack that changes how the game feels to play.",
+            "provider": "ElevenLabs",
+            "evidenceLabel": "What ElevenLabs did",
+            "evidenceCharsMax": 2000,
+            "xPostRequired": false
+          },
+          {
+            "value": "fal",
+            "label": "Best use of fal",
+            "hint": "Images, video, audio or 3D made with fal that shape how the game looks and plays.",
+            "provider": "fal.ai",
+            "evidenceLabel": "What fal.ai did",
+            "evidenceCharsMax": 2000,
+            "xPostRequired": false
+          },
+          {
+            "value": "meshy",
+            "label": "Best use of Meshy AI",
+            "hint": "3D models generated for the game that hold up under a camera you do not control.",
+            "provider": "Meshy AI",
+            "evidenceLabel": "What Meshy AI did",
+            "evidenceCharsMax": 2000,
+            "xPostRequired": true
+          }
+        ]
+      },
+      "evidence": {
+        "flagPrefix": "--evidence-",
+        "label": "What the sponsor’s model did"
+      }
+    },
+    "message": "Game Jam #1  Open until 18 December, 11:59 pm PT. Rules: https://opengame.io/rules\n\n--track (one, required)\n  shooter-survival         Shooter & survival\n  action-adventure         Action & adventure\n  rpg                      RPG\n  platformer               Platformer\n  strategy                 Strategy\n  simulation-management    Simulation & management\n  racing-sports            Racing & sports\n  fighting                 Fighting\n  puzzle-casual            Puzzle & casual\n  party-social-sandbox     Party, social & sandbox\n\n--models (comma separated, at least 1)\n  antigravity              Antigravity, Google\n  blender                  Blender, Blender Foundation\n  claude                   Claude, Anthropic\n  claude-code              Claude Code, Anthropic\n  comfyui                  ComfyUI, Comfy Org\n  cursor                   Cursor, Anysphere\n  dall-e                   DALL-E, OpenAI\n  deepseek                 DeepSeek\n  elevenlabs               ElevenLabs\n  fal                      fal, fal.ai\n  flux                     FLUX, Black Forest Labs\n  gemini                   Gemini, Google\n  gemma                    Gemma, Google\n  copilot                  GitHub Copilot, GitHub\n  gpt                      GPT, OpenAI\n  grok                     Grok, xAI\n  huggingface              Hugging Face\n  hunyuan3d                Hunyuan3D, Tencent\n  ideogram                 Ideogram\n  kimi                     Kimi, Moonshot AI\n  llama                    Llama, Meta\n  luma                     Luma, Luma AI\n  meshy                    Meshy, Meshy AI\n  midjourney               Midjourney\n  mistral                  Mistral\n  modal                    Modal\n  muse                     Muse, Meta\n  muse-code                Muse Code, Meta\n  nano-banana              Nano Banana, Google\n  ollama                   Ollama\n  qwen                     Qwen, Alibaba\n  qwen-max                 Qwen Max, Alibaba\n  replicate                Replicate\n  rodin                    Rodin, Deemos\n  stable-audio             Stable Audio, Stability AI\n  stable-diffusion         Stable Diffusion, Stability AI\n  suno                     Suno\n  trellis                  TRELLIS, Microsoft\n  tripo                    Tripo, Tripo AI\n  udio                     Udio\n  other                    Something else\n\n--sponsor (comma separated, optional; each needs a model from its sponsor, and --sponsor-email with your account there)\n  elevenlabs               Best use of the ElevenLabs API. --sponsor-email elevenlabs=you@example.com\n  fal                      Best use of fal. --sponsor-email fal=you@example.com\n  meshy                    Best use of Meshy AI. --sponsor-email meshy=you@example.com\n                           Needs a post on X about the game: --sponsor-post meshy=https://x.com/you/status/123\n\nDeploy the game, and once it passes review enter it with:\nopengame publish --track <key> --models <keys>"
+  },
+  "ok": true,
+  "url": null,
+  "next": null,
+  "findings": [],
+  "notices": []
+}

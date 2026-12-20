@@ -1,0 +1,30 @@
+{
+  "name": "opengame-jam",
+  "private": true,
+  "version": "1.0.1",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --port 4173",
+    "smoke": "node scripts/smoke.mjs",
+    "solve": "node --experimental-strip-types scripts/solve.ts && node --experimental-strip-types scripts/replay-check.ts",
+    "qa": "node scripts/qa-browser.mjs",
+    "check:ui": "node scripts/check-menu.ts && node scripts/check-board.ts && node scripts/check-review.ts",
+    "review": "node scripts/review-browser.mjs",
+    "fuzz": "node --experimental-strip-types scripts/fuzz.ts"
+  },
+  "devDependencies": {
+    "playwright": "^1.49.0",
+    "typescript": "^5.6.0",
+    "vite": "^6.0.0"
+  },
+  "dependencies": {
+    "@openuidev/react-lang": "1.3.1",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "zod": "4.6.7"
+  }
+}

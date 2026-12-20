@@ -1,0 +1,16 @@
+{
+  "$schema": "https://opengame.io/schema/opengame.json",
+  "title": "TEACH MODE",
+  "tagline": "Record a jump. Stand on your echo. Watch your back.",
+  "description": "You are SERVO, a little factory robot. Jump and press R in midair. Time rewinds, your recording repeats the jump, then freezes into a platform. Jump again and land on your own head.\n\nIn BLACKOUT, your recordings can turn against you. Counter a rogue echo, play a duet with your past self and hunt for a violet memory in each of 36 missions. Bring them all home for a second ending.\n\nMove with A/D or the arrows. Hold Space to jump higher, R to record, Z to undo. Tap E or Down on green to exit, or on cyan to counter. Hold H to pause and scan the room. Press B at the title to rehearse any mission without changing your save.",
+  "genre": "platformer",
+  "kind": "game",
+  "build": {
+    "output": "dist"
+  },
+  "controls": [
+    "keyboard",
+    "mouse"
+  ],
+  "players": "single"
+}

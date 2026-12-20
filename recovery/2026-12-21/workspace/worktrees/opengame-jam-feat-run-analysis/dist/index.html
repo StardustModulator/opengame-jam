@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>TEACH MODE / BLACKOUT</title>
+<link rel="icon" href="data:," />
+<meta name="description" content="Record a run. Your echo may turn on you. A robot puzzle-platformer." />
+<style>
+  html, body { margin: 0; height: 100%; background: #070b16; overflow: hidden; }
+  body::after { content:""; display:block; position:fixed; inset:0; pointer-events:none;
+    background:radial-gradient(ellipse at center,transparent 56%,rgba(2,5,19,.30)),repeating-linear-gradient(0deg,transparent 0 2px,#0000000d 2px 3px) }
+  canvas { display: block; width: 100vw; height: 100vh; outline: none; cursor: default; touch-action: manipulation; }
+  /* scripts/portable.mjs embeds every fonts/ and instruments/ reference on this page */
+  @font-face { font-family: "Dune Rise"; src: url("fonts/Dune_Rise.woff2") format("woff2"); font-display: swap; }
+  @font-face { font-family: "Roboto"; src: url("fonts/Roboto-Regular.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+  @font-face { font-family: "Roboto"; src: url("fonts/Roboto-Bold.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+  /* Ultraviolet for identity, Dune Sand for reading. Hex first, the printed OKLCH where supported. */
+  :root { --uv1: #E7E7FF; --uv2: #CECBFF; --uv4: #997EFF; --uv5: #8254EE; --uv7: #512296; --uv9: #29094A;
+    --sand1: #F9F5EE; --sand3: #EADECA; --sand4: #DECDB1; --amber: #FFC35A;
+    --ink: #130A26; --card: #1C1136; --well: #0B0518; --line: rgba(206,203,255,.18);
+    --display: "Dune Rise", sans-serif; --body: "Roboto", sans-serif; }
+  @supports (color: oklch(0.5 0.1 292)) { :root { --uv1: oklch(0.94 0.055 285); --uv5: oklch(0.58 0.220 292); --uv9: oklch(0.24 0.110 300); --sand1: oklch(0.972 0.010 80); } }
+  html, body { font-family: var(--body); font-synthesis: none; }
+  #review { box-sizing: border-box; width: min(1120px, calc(100vw - 24px)); max-width: none; max-height: calc(100dvh - 24px); margin: auto; padding: 0;
+    overflow: auto; overscroll-behavior: contain; scroll-padding: 24px 0 112px; border: 1px solid var(--uv7); border-radius: 14px; background: var(--ink); color: var(--sand1);
+    box-shadow: 0 28px 80px rgba(3,0,12,.6); font-size: 16px; line-height: 1.5; overflow-wrap: break-word; }
+  #review::backdrop { background: rgba(5,2,14,.78); }
+  #review * { box-sizing: border-box; }
+  /* flex, not grid: a sticky grid item could not travel past its own row */
+  #review article { display: flex; flex-wrap: wrap; }
+  #review header, #review nav, #review footer, #review section { flex: 0 0 100%; min-width: 0; padding-inline: clamp(16px,3vw,32px); }
+  #review header { display: flex; align-items: center; gap: clamp(12px,2vw,24px); padding-block: 20px; background: linear-gradient(120deg,var(--uv9),var(--uv7)); }
+  #review header img { flex: none; width: 88px; height: 88px; margin: -4px 0 -4px -8px; }
+  #review header > div { min-width: 0; }
+  #review h1, #review h2, #review h3 { font-family: var(--display); font-weight: normal; }
+  #review h1 { margin: 0 0 6px; font-size: clamp(22px,3.4vw,36px); line-height: 1.25; outline: none; }
+  #review h2 { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; font-size: 18px; line-height: 1.4; color: var(--sand3); }
+  #review h3 { margin: 0 0 6px; font-size: 16px; line-height: 1.5; }
+  #review p { margin: 0 0 8px; max-width: 72ch; }
+  #review header p { margin: 0; } #review .kicker { color: var(--uv2); }
+  #review section { padding-block: 24px 8px; }
+  #review ol, #review ul { margin: 0; padding: 0; list-style: none; }
+  #review ol li { margin-bottom: 12px; padding: 14px 16px; background: var(--card); border-radius: 8px; }
+  #review ol li:first-child { box-shadow: inset 0 0 0 2px var(--uv4); }
+  #review .goal { margin: 0; font-weight: 700; color: var(--sand3); }
+  #review .note { font-size: 14px; color: var(--sand4); }
+  #review .empty { padding: 14px 16px; background: var(--card); border-radius: 8px; }
+
+  #review table { width: 100%; border-collapse: collapse; text-align: left; font-variant-numeric: tabular-nums; }
+  #review th, #review td { padding: 10px 12px 10px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+  #review th { font-weight: 700; } #review thead th { font-size: 14px; color: var(--sand4); }
+  #review td span { display: block; font-size: 14px; color: var(--uv2); }
+  #review td .missed { color: var(--amber); }
+  #review .pace { display: flex; gap: 2px; height: 24px; }
+  #review .pace i { flex: 0 1 0; min-width: 3px; }
+  #review .legend { display: flex; flex-wrap: wrap; gap: 6px 24px; margin: 12px 0 8px; font-variant-numeric: tabular-nums; }
+  #review .legend i { display: inline-block; width: 12px; height: 12px; margin-right: 10px; }
+  #review i.moving { background: var(--uv5); } #review i.still { background: var(--amber); } #review i.iris { background: var(--uv1); }
+  #review i.late { background: repeating-linear-gradient(45deg,var(--uv2) 0 3px,transparent 3px 6px); }
+
+  #review svg { display: block; width: 100%; height: auto; margin-bottom: 12px; background: var(--well); border-radius: 8px; }
+  #review .walls rect { fill: #37225F; }
+  #review .start { fill: none; stroke: var(--uv1); stroke-width: 3; } #review .exit { fill: var(--uv5); }
+  #review polyline { fill: none; stroke: var(--uv2); stroke-width: 4; stroke-linejoin: round; stroke-linecap: round; }
+  #review .fault { fill: none; stroke: var(--amber); stroke-width: 5; } #review .fault:not(.selected) { opacity: .62; }
+  #review .selected circle { fill: rgba(11,5,24,.72); stroke: var(--sand1); stroke-width: 5; } #review .selected path { stroke-width: 7; }
+  #review .aim { fill: none; stroke: var(--sand1); stroke-width: 1; stroke-dasharray: 5 5; opacity: .6; vector-effect: non-scaling-stroke; }
+  #review .mark circle { fill: var(--uv7); stroke: var(--uv1); stroke-width: 3; } #review .mark text { fill: #FFFFFF; font: 700 32px var(--body); }
+
+  #review .fault-card { padding: 14px 16px; background: var(--card); border-radius: 8px; }
+  #review dl { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 12px; margin: 0; font-variant-numeric: tabular-nums; }
+  #review dt { font-size: 14px; color: var(--sand4); } #review dd { margin: 0; font-weight: 700; }
+  #review .fault-nav { display: flex; gap: 12px; margin: 12px 0; }
+  #review .fault-nav button { flex: 1 1 0; min-width: 0; font: 700 16px/1.3 var(--body); }
+
+  #review nav { position: sticky; bottom: 0; z-index: 1; display: flex; flex-wrap: wrap; gap: 12px; margin-top: 12px; padding-block: 14px; background: var(--ink); border-top: 1px solid var(--line); }
+  #review button { display: inline-flex; align-items: center; justify-content: center; gap: 10px; flex: 1 1 200px; min-height: 48px; padding: 10px 14px;
+    font: normal 15px/1.4 var(--display); color: var(--sand1); background: var(--card); border: 1px solid var(--uv4); border-radius: 8px; cursor: pointer; transition: background-color .15s, border-color .15s; }
+  #review button.primary { color: #FFFFFF; background: var(--uv5); }
+  #review button:hover { border-color: var(--sand1); background: #2A1A50; } #review button.primary:hover { background: #7043D8; }
+  #review button:active { background: var(--uv9); }
+  #review button[aria-disabled="true"] { color: var(--sand4); background: transparent; border-color: var(--line); cursor: default; }
+  #review button:focus-visible, #review a:focus-visible { outline: 3px solid var(--uv1); outline-offset: 3px; }
+  #review .credits { padding-block: 12px; } #review .credits p { max-width: none; font-size: 14px; color: var(--sand4); }
+  #review .credits a { display: inline-block; padding: 6px 0; color: var(--uv2); }
+
+  #review .icon { flex: none; width: 20px; height: 20px; background: currentColor; mask-position: center; mask-size: contain; mask-repeat: no-repeat; }
+  #review .icon-retry { mask-image: url("instruments/rotate-ccw.svg"); }
+  #review .icon-step { mask-image: url("instruments/step-forward.svg"); }
+  #review .icon-back { mask-image: url("instruments/step-forward.svg"); transform: scaleX(-1); }
+  #review .icon-route { mask-image: url("instruments/route.svg"); }
+
+  @media (min-width: 960px) { /* the inspector beside the advice it explains, then the measurements */
+    #review .map, #review .scores { flex-basis: 60%; padding-right: 12px; }
+    #review .steps, #review .run-pace { flex-basis: 40%; padding-left: 12px; }
+    /* Leave the mission and both fault controls in view above the sticky action bar.
+       The SVG viewBox keeps the route and fault coordinates on the same scale. */
+    #review .map svg { max-height: clamp(195px, 31dvh, 340px); }
+  }
+  @media (max-width: 720px) {
+    #review thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    #review table, #review tbody, #review tr, #review td, #review tbody th { display: block; }
+    #review tr { padding: 12px 0; border-bottom: 1px solid var(--line); }
+    #review tbody th, #review td { padding: 2px 0; border: 0; }
+    #review tbody th { color: var(--sand3); }
+    #review td::before { content: attr(data-label) ": "; }
+    #review td span { display: inline; margin-left: .6em; }
+  }
+  @media (max-width: 560px) {
+    #review header img { width: 56px; height: 56px; }
+    #review dl { grid-template-columns: 1fr; gap: 4px; }
+    #review dl div { display: flex; gap: 12px; } #review dt { flex: 0 0 56px; line-height: 24px; }
+    #review .fault-nav button { gap: 8px; padding-inline: 8px; }
+  }
+  @media (max-width: 720px), (max-height: 520px) { #review nav { position: static; } #review { scroll-padding-bottom: 24px; } }
+  @media (hover: none) { #review .keys { display: none; } }
+  @media (prefers-reduced-motion: reduce) { #review * { transition: none; } }
+  @media (forced-colors: active) { #review .icon { forced-color-adjust: none; background: ButtonText; } }
+</style>
+  <script type="module" crossorigin src="./assets/index-BYr9-31m.js"></script>
+</head>
+<body>
+<canvas id="game" tabindex="0" aria-label="TEACH MODE Blackout. Space starts, B rehearses, arrows move, Space jumps, R records, E pulses, Shift dashes, hold H to scan. After a clear, C opens a readable run review."></canvas>
+<dialog id="review" aria-labelledby="review-title"></dialog>
+<!-- Menu artwork drawn on the canvas by src/instruments.ts. Artists and licences: public/instruments/CREDITS.txt -->
+<div id="art" hidden>
+  <img id="art-emblem" src="./instruments/mission-data-symbol.png" alt="" />
+  <img id="art-play" src="./instruments/play.svg" alt="" />
+  <img id="art-pause" src="./instruments/pause.svg" alt="" />
+  <img id="art-rotate-ccw" src="./instruments/rotate-ccw.svg" alt="" />
+  <img id="art-step-forward" src="./instruments/step-forward.svg" alt="" />
+  <img id="art-route" src="./instruments/route.svg" alt="" />
+  <a id="credits" href="./instruments/CREDITS.txt" target="_blank" rel="noopener">Artwork credits</a>
+</div>
+</body>
+</html>

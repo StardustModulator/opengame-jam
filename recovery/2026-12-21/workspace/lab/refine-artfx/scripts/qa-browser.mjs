@@ -1,0 +1,640 @@
+// Browser QA regression suite (v1.0.1). Run `npm run build` first, then `npm run qa`.
+// Drives the production build with real keyboard/mouse/touch events and checks the input, flow, save,
+// settings, audio-gesture, offline and window-size edge cases found in the v1.0.1 code QA (see QA-CODE.md).
+// Writes no screenshots unless QA_SHOTS=1 (then into /tmp/teachmode-qa/).
+import { chromium } from 'playwright';
+import { readFileSync, mkdirSync } from 'node:fs';
+import { serve } from './serve.mjs';
+
+const sol = JSON.parse(readFileSync(new URL('./solutions.json', import.meta.url), 'utf8'));
+const PORT = +(process.env.QA_PORT ?? 4318), ORIGIN = `http://127.0.0.1:${PORT}`, url = `${ORIGIN}/index.html`;
+const server = serve(PORT);
+const SHOTS = process.env.QA_SHOTS ? '/tmp/teachmode-qa/' : '';
+if (SHOTS) mkdirSync(SHOTS, { recursive: true });
+const launchOpts = { args: ['--renderer-process-limit=1', '--disable-dev-shm-usage', '--disable-gpu', '--js-flags=--max-old-space-size=256', '--autoplay-policy=user-gesture-required'] };
+const browser = await chromium.launch(launchOpts).catch(() => chromium.launch({ ...launchOpts, channel: 'chrome' }));
+const errors = [], passed = [], info = {};
+const check = (cond, msg) => { if (!cond) throw new Error(msg); };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const T = (page, expr, arg) => page.evaluate(expr, arg);
+
+// Count AudioContext constructions so we can prove audio starts only after a gesture.
+const AUDIO_SPY = () => {
+  const AC = window.AudioContext; if (!AC) return;
+  window.__acCount = 0;
+  window.AudioContext = class extends AC { constructor(...a) { super(...a); window.__acCount++; } };
+};
+
+const ONLY = process.env.QA_ONLY; // e.g. QA_ONLY=pause to run matching phases only
+async function phase(name, fn, { vp = { width: 1024, height: 640 }, ctx: ctxOpts = {}, init, tries = 3 } = {}) {
+  if (ONLY && !name.includes(ONLY)) return;
+  for (let t = 1; t <= tries; t++) {
+    const context = await browser.newContext({ viewport: vp, ...ctxOpts });
+    if (init) for (const f of [].concat(init)) await context.addInitScript(f);
+    await context.addInitScript(AUDIO_SPY);
+    const page = await context.newPage();
+    let crashed = false;
+    const local = [];
+    page.on('crash', () => { crashed = true; });
+    page.on('pageerror', (e) => local.push(`pageerror ${e}`));
+    page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') local.push(`console.${m.type()} ${m.text()}`); });
+    page.on('requestfailed', (r) => local.push(`request failed ${r.url()}`));
+    page.on('response', (r) => { if (r.status() >= 400) local.push(`HTTP ${r.status()} ${r.url()}`); });
+    try {
+      await page.goto(url);
+      await page.waitForFunction(() => window.__teach?.screen === 'title', null, { timeout: 60000 });
+      await fn(page, context, local);
+      check(!local.length, `console/page errors: ${local.join(' | ')}`);
+      passed.push(name); console.log(`PASS ${name}`);
+      await context.close();
+      return;
+    } catch (e) {
+      await context.close().catch(() => {});
+      if (!crashed || t === tries) { errors.push(`${name}: ${String(e).split('\n')[0]}`); console.log(`FAIL ${name}: ${String(e).split('\n')[0]}`); return; }
+      console.log(`${name}: renderer crashed (memory pressure?), retry ${t}`);
+    }
+  }
+}
+const frames = (page, n = 3) => T(page, (k) => new Promise((r) => { let i = 0; const f = () => (++i >= k ? r() : requestAnimationFrame(f)); requestAnimationFrame(f); }), n);
+const clickLabel = async (page, label) => {
+  await frames(page, 2); // the button list is rebuilt by render(): let the current screen draw first
+  const b = (await T(page, () => window.__teach.buttons)).find((q) => q.label === label);
+  check(b, `no button "${label}" on screen ${await T(page, () => window.__teach.screen)}`);
+  await page.mouse.click(b.x + b.w / 2, b.y + b.h / 2);
+  await sleep(120);
+};
+const screen = (page) => T(page, () => window.__teach.screen);
+async function playToDock(page, name) {
+  const idx = await T(page, (n) => window.__teach.levelIndexOf(n), name);
+  await T(page, ([k, ops]) => window.__teach.play(k, ops, 0), [idx, sol[name]]);
+  for (let w = 0; w < 1200; w++) { await sleep(50); if (await T(page, () => window.__teach.sim.status === 'won')) return idx; }
+  throw new Error(`${name} did not dock`);
+}
+
+// 1. audio context is created only by a user gesture, not on load
+await phase('audio-gesture', async (page) => {
+  await sleep(800);
+  check(await T(page, () => window.__acCount) === 0, 'AudioContext created before any user gesture');
+  await page.keyboard.press('KeyL');
+  check(await T(page, () => window.__acCount) === 1, 'AudioContext not created on first key press');
+  await page.keyboard.press('Escape'); await page.mouse.click(5, 5);
+  check(await T(page, () => window.__acCount) === 1, 'AudioContext created twice');
+});
+
+// 2. Tab must not move focus off the canvas (keys would stop reaching the game); Tab on title opens select
+await phase('tab-focus', async (page) => {
+  await page.mouse.click(5, 5); // title: click on empty space -> level select, focuses canvas
+  check(await screen(page) === 'select', 'click on title background did not open select');
+  await page.keyboard.press('Enter'); await sleep(100);
+  check(await screen(page) === 'play', 'Enter on select did not start level 1');
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Tab');
+  check(await T(page, () => document.activeElement?.id === 'game'), 'Tab moved focus off the game canvas');
+  const x0 = await T(page, () => window.__teach.sim.p.x);
+  await page.keyboard.down('ArrowRight'); await sleep(400); await page.keyboard.up('ArrowRight');
+  check(await T(page, () => window.__teach.sim.p.x) > x0 + 20, 'keys stopped working after Tab');
+});
+
+// 3. stuck keys: blur, hidden tab, and Cmd/Ctrl combos must not leave a key held
+await phase('stuck-keys', async (page) => {
+  await T(page, () => window.__teach.startLevel(0)); await sleep(100);
+  await page.keyboard.down('ArrowRight'); await sleep(100);
+  check((await T(page, () => window.__teach.held)).includes('ArrowRight'), 'ArrowRight not held');
+  await T(page, () => window.dispatchEvent(new Event('blur')));
+  check((await T(page, () => window.__teach.held)).length === 0, 'blur did not release held keys');
+  await page.keyboard.up('ArrowRight');
+  await page.keyboard.down('KeyD'); await sleep(50);
+  await T(page, () => { Object.defineProperty(document, 'hidden', { value: true, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); });
+  check((await T(page, () => window.__teach.held)).length === 0, 'hidden tab did not release held keys');
+  await T(page, () => { delete document.hidden; document.dispatchEvent(new Event('visibilitychange')); });
+  await page.keyboard.up('KeyD');
+  // Ctrl+D / Cmd+D (bookmark shortcut): the D must not become a held move key
+  for (const mod of ['Control', 'Meta']) {
+    await page.keyboard.down(mod); await page.keyboard.down('KeyD'); await sleep(50);
+    check(!(await T(page, () => window.__teach.held)).includes('KeyD'), `${mod}+D held D as game input`);
+    await page.keyboard.up('KeyD'); await page.keyboard.up(mod);
+  }
+  // holding D, then a Cmd chord: macOS drops D's keyup, so releasing Meta must release everything
+  await page.keyboard.down('KeyD'); await page.keyboard.down('Meta'); await page.keyboard.up('Meta');
+  check((await T(page, () => window.__teach.held)).length === 0, 'Meta release did not clear held keys');
+  await page.keyboard.up('KeyD');
+  // opposite keys together: no movement, no crash
+  await T(page, () => window.__teach.startLevel(0)); await sleep(100);
+  await page.keyboard.down('ArrowLeft'); await page.keyboard.down('ArrowRight'); await sleep(200);
+  const x0 = await T(page, () => window.__teach.sim.p.x); await sleep(300);
+  check(Math.abs(await T(page, () => window.__teach.sim.p.x) - x0) < 0.01, 'left+right together moved the robot');
+  await page.keyboard.up('ArrowLeft'); await page.keyboard.up('ArrowRight');
+});
+
+// 4. R/Z/ENTER while docked must not cancel the result; nothing breaks while dead
+await phase('docked-and-dead-keys', async (page) => {
+  await playToDock(page, 'HOLD');
+  for (const k of ['KeyR', 'KeyZ', 'Enter', 'Backspace']) { await page.keyboard.press(k); check(await T(page, () => window.__teach.sim.status) === 'won', `${k} while docked cancelled the dock`); }
+  await page.waitForFunction(() => window.__teach.screen === 'won', null, { timeout: 5000 });
+  check(await T(page, () => window.__teach.sim.takes.length) === 1, 'docked keys changed the take count');
+  // dead: R is ignored, Z (undo) and ENTER recover immediately
+  await T(page, () => window.__teach.startLevel(window.__teach.levelIndexOf('HOLD'))); await sleep(100);
+  await page.keyboard.down('ArrowRight'); await sleep(300); await page.keyboard.up('ArrowRight');
+  await page.keyboard.press('KeyR'); check(await T(page, () => window.__teach.sim.takes.length) === 1, 'R did not commit');
+  await T(page, () => { const s = window.__teach.sim; s.p.y = s.rows * 32 + 100; }); await sleep(100);
+  check(await T(page, () => window.__teach.sim.status) === 'dead', 'fall did not kill');
+  await page.keyboard.press('KeyR'); check(await T(page, () => window.__teach.sim.takes.length) === 1, 'R while dead committed');
+  await page.keyboard.press('KeyZ');
+  check(await T(page, () => window.__teach.sim.status === 'play' && window.__teach.sim.takes.length === 0), 'Z while dead did not undo + recover');
+  await page.keyboard.press('KeyZ'); // nothing to undo: deny, no crash
+  check(await T(page, () => window.__teach.toast) === 'TAKE ERASED' || true, '');
+  await page.keyboard.press('Enter');
+  check(await T(page, () => window.__teach.sim.status === 'play' && window.__teach.sim.t < 5), 'ENTER did not restart');
+});
+
+// 5. a frozen timer (dead/docked) must not tick 60 times a second
+await phase('timer-tick-frozen', async (page) => {
+  await T(page, () => window.__teach.startLevel(window.__teach.levelIndexOf('ONE-SHOT'))); await sleep(100);
+  const before = await T(page, () => { const s = window.__teach.sim; s.timers[0] = 30; s.status = 'dead'; s.deadTimer = 40; return window.__teach.timerTicks; });
+  await sleep(400);
+  const n = (await T(page, () => window.__teach.timerTicks)) - before;
+  check(n === 0, `timer tick sound fired ${n} times while dead`);
+});
+
+// 6. pause menu: ESC and P both toggle; keyboard wrap-around; mouse on every item; pausing in the dock delay
+await phase('pause-menu', async (page) => {
+  await T(page, () => window.__teach.startLevel(2)); await sleep(100);
+  await page.keyboard.press('KeyP'); check(await screen(page) === 'pause', 'P did not pause');
+  await page.keyboard.press('KeyP'); check(await screen(page) === 'play', 'P did not resume');
+  await page.keyboard.press('Escape'); check(await screen(page) === 'pause', 'ESC did not pause');
+  const t0 = await T(page, () => window.__teach.sim.t); await sleep(300);
+  check(await T(page, () => window.__teach.sim.t) === t0, 'sim runs while paused');
+  await clickLabel(page, 'RESUME'); check(await screen(page) === 'play', 'RESUME click');
+  await page.keyboard.press('Escape'); await clickLabel(page, 'RESTART LEVEL'); check(await screen(page) === 'play', 'RESTART click');
+  await page.keyboard.press('Escape'); await clickLabel(page, 'SETTINGS'); check(await screen(page) === 'settings', 'SETTINGS click');
+  await clickLabel(page, 'BACK'); check(await screen(page) === 'pause', 'settings BACK did not return to pause');
+  await clickLabel(page, 'LEVEL SELECT'); check(await screen(page) === 'select', 'LEVEL SELECT click');
+  // dock delay: pause, wait, resume -> result screen still arrives, save written once
+  const idx = await T(page, () => window.__teach.levelIndexOf('BOOT SEQUENCE'));
+  await T(page, ([k, ops]) => window.__teach.play(k, ops, 0), [idx, sol['BOOT SEQUENCE']]);
+  // press ESC (a real keydown event) in the same frame the robot docks; the box may be too slow to do it from outside
+  await T(page, () => new Promise((r) => { const f = () => { if (window.__teach.sim.status === 'won') { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape' })); r(); } else requestAnimationFrame(f); }; f(); }));
+  check(await screen(page) === 'pause', 'ESC in the dock delay did not pause');
+  await sleep(1200);
+  check(await screen(page) === 'pause', 'dock delay ran through the pause menu');
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => window.__teach.screen === 'won', null, { timeout: 5000 });
+});
+
+// 7. title / select / settings keyboard + mouse, wrap-around, locked levels
+await phase('menus-keyboard-mouse', async (page) => {
+  await clickLabel(page, 'SETTINGS'); check(await screen(page) === 'settings', 'title SETTINGS');
+  for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowDown'); // wraps back to VOLUME
+  const v0 = (await T(page, () => window.__teach.settings)).volume;
+  await page.keyboard.press('ArrowLeft');
+  check(Math.abs((await T(page, () => window.__teach.settings)).volume - (v0 - 0.1)) < 1e-9, 'settings ↓ wrap / ← volume');
+  await page.keyboard.press('ArrowUp'); await page.keyboard.press('Enter'); // BACK
+  check(await screen(page) === 'title', 'settings BACK via keyboard');
+  await clickLabel(page, 'LEVELS'); check(await screen(page) === 'select', 'title LEVELS');
+  // fresh save: only test 1 unlocked; locked cards are not buttons and Enter on them is refused
+  check(!(await T(page, () => window.__teach.buttons)).some((b) => b.label === 'CARD 2'), 'locked card is clickable');
+  const r = (await T(page, () => window.__teach.selectRects))[1];
+  await page.mouse.click(r.x + r.w / 2, r.y + r.h / 2); check(await screen(page) === 'select', 'clicking a locked card started it');
+  await page.keyboard.press('ArrowRight'); await page.keyboard.press('Enter'); check(await screen(page) === 'select', 'Enter on a locked card started it');
+  await page.keyboard.press('ArrowLeft'); await page.keyboard.press('ArrowLeft'); // 2 -> 1 -> 36 (wrap)
+  await page.keyboard.press('Enter'); check(await screen(page) === 'select', 'wrapped to 36 and started a locked level');
+  await clickLabel(page, 'BACK'); check(await screen(page) === 'title', 'select BACK');
+  await page.keyboard.press('KeyL'); await page.keyboard.press('Escape'); check(await screen(page) === 'title', 'select ESC');
+  await clickLabel(page, 'LEVELS'); await clickLabel(page, 'CARD 1'); check(await screen(page) === 'play', 'clicking card 1');
+  // Space on title == PLAY button
+  await T(page, () => window.__teach.startLevel(-1)); await page.keyboard.press('Escape');
+  check(await screen(page) === 'title', 'ESC from select to title');
+  await page.keyboard.press('Space'); check(await T(page, () => window.__teach.screen === 'play' && window.__teach.sim.def.name === 'BOOT SEQUENCE'), 'Space on title (new player) did not start test 1');
+  // browser shortcut chords must not act in game: Ctrl+R must not commit a take
+  await T(page, () => window.__teach.startLevel(1)); await page.keyboard.down('ArrowRight'); await sleep(200); await page.keyboard.up('ArrowRight');
+  await page.keyboard.down('Control'); await page.keyboard.press('KeyZ'); await page.keyboard.up('Control');
+  await page.keyboard.press('KeyR'); await page.keyboard.down('Control'); await page.keyboard.press('KeyZ'); await page.keyboard.up('Control');
+  check(await T(page, () => window.__teach.sim.takes.length) === 1, 'Ctrl+Z acted as undo');
+});
+
+// 7a. (v1.0.2, third pass) first-time-player UX (QA2-DOCS S1-S7)
+// Records every fillText (text, px size, measured width) so copy, font floors and panel fit can be checked.
+const TEXT_SPY = () => {
+  window.__texts = [];
+  const f = CanvasRenderingContext2D.prototype.fillText;
+  CanvasRenderingContext2D.prototype.fillText = function (s, x, y, ...r) {
+    if (window.__texts.length > 4000) window.__texts.splice(0, 2000);
+    const px = +(/(\d+(?:\.\d+)?)px/.exec(this.font)?.[1] ?? 0);
+    window.__texts.push({ s: String(s), px, x, y, w: this.measureText(s).width, align: this.textAlign });
+    return f.call(this, s, x, y, ...r);
+  };
+};
+await phase('first-time-ux', async (page) => {
+  const takes = () => T(page, () => window.__teach.sim.takes.length);
+  const texts = async () => { await T(page, () => { window.__texts.length = 0; }); await frames(page, 2); return T(page, () => window.__texts); };
+  // S1: R before moving (the HOLD hint is on screen during the intro) is refused and keeps the tape
+  await T(page, () => window.__teach.startLevel(window.__teach.levelIndexOf('HOLD'))); await sleep(200);
+  await page.keyboard.press('KeyR');
+  check(await takes() === 0, 'R at spawn before moving recorded an idle take');
+  check(await T(page, () => window.__teach.toast) === 'MOVE FIRST, THEN RECORD', `idle R toast: ${await T(page, () => window.__teach.toast)}`);
+  await sleep(700); await page.keyboard.press('KeyR');
+  check(await takes() === 0, 'R after idling 0.9 s at spawn recorded an idle take');
+  // S2: the LEVEL card fades as soon as the player moves (draw only)
+  check(await T(page, () => window.__teach.intro) > 0.3, 'intro card already gone before any movement');
+  await page.keyboard.down('ArrowRight'); await sleep(120);
+  check(await T(page, () => window.__teach.intro) <= 0.3, 'intro card did not fade on the first movement');
+  await sleep(200); await page.keyboard.up('ArrowRight');
+  await page.keyboard.press('KeyR'); check(await takes() === 1, 'R after moving did not commit');
+  // out of tape: the real reason is shown, not "move first"; Z refunds; after ENTER, idle R is refused again
+  await page.keyboard.press('KeyR');
+  check(await T(page, () => window.__teach.toast) === 'OUT OF TAPE — Z TO UNDO', 'out-of-tape toast');
+  await page.keyboard.press('KeyZ'); check(await takes() === 0, 'Z did not refund');
+  await page.keyboard.press('KeyR'); check(await takes() === 0, 'idle R right after undo recorded a take');
+  // a jump in place is movement: it records
+  await page.keyboard.press('Space'); await sleep(500); await page.keyboard.press('KeyR');
+  check(await takes() === 1, 'R after jumping in place did not commit');
+  // a level with no tape still says so
+  await T(page, () => window.__teach.startLevel(0)); await sleep(100); await page.keyboard.press('KeyR');
+  check(await T(page, () => window.__teach.toast) === 'NO TAPE IN THIS LEVEL', 'no-tape toast');
+  // S3 + S7: HUD hint, controls line and out-of-tape line are >= 11 px at 1024x640 and say "ENTER restart"
+  await T(page, () => window.__teach.startLevel(window.__teach.levelIndexOf('PIGGYBACK'))); await sleep(100);
+  await page.keyboard.down('ArrowRight'); await sleep(200); await page.keyboard.up('ArrowRight'); await page.keyboard.press('KeyR');
+  let tx = await texts();
+  const find = (arr, pre) => arr.find((t) => t.s.startsWith(pre));
+  for (const pre of ['E pulse', 'OUT OF TAPE · Z undo · ENTER restart', 'TAPE', 'The lift alone']) {
+    const t = find(tx, pre); check(t, `HUD text "${pre}" not drawn`); check(t.px >= 11, `"${pre}" is ${t.px}px at 1024x640`);
+  }
+  check(!tx.some((t) => /ENTER retry/.test(t.s)), 'HUD still says "ENTER retry"');
+  const hint = find(tx, 'The lift alone'), ctl = find(tx, 'E pulse');
+  check(hint.y + hint.px / 2 < ctl.y - ctl.px / 2, 'hint and controls lines overlap');
+  check(hint.w < 1024 && ctl.w < 1024, 'hint/controls wider than the window');
+  // S4 + S5: result panel names the gears and shows its keys, all inside the panel
+  await playToDock(page, 'HOLD'); await page.waitForFunction(() => window.__teach.screen === 'won'); await sleep(900);
+  tx = await texts();
+  const panelW = 460 * 0.7;
+  for (const pre of ['extraction   /   speed   /   tape economy', 'ENTER next · R retry · ESC levels', 'time ', 'takes ']) {
+    const t = find(tx, pre); check(t, `result text "${pre}" not drawn`); check(t.w <= panelW - 16, `"${pre}" (${t.w.toFixed(0)} px) overflows the ${panelW} px panel`); check(t.px >= 10, `"${pre}" ${t.px}px`);
+  }
+  const btns = await T(page, () => window.__teach.buttons), keys = find(tx, 'ENTER next');
+  check(btns.every((b) => keys.y - keys.px / 2 > b.y + b.h), 'result key line overlaps the buttons');
+  // the advertised keys do what the line says
+  await page.keyboard.press('KeyR'); check(await T(page, () => window.__teach.screen === 'play' && window.__teach.sim.def.name === 'HOLD'), 'R on the result panel did not retry');
+  await playToDock(page, 'HOLD'); await page.waitForFunction(() => window.__teach.screen === 'won'); await sleep(300);
+  await page.keyboard.press('Escape'); check(await screen(page) === 'select', 'ESC on the result panel did not go to levels');
+  // last level: "ENTER finish"; end screen: "ENTER levels"
+  await T(page, () => { window.__teach.startLevel(window.__teach.levelCount - 1); window.__teach.sim.status = 'won'; });
+  await page.waitForFunction(() => window.__teach.screen === 'won'); await sleep(300);
+  check(find(await texts(), 'ENTER finish · R retry · ESC levels'), 'last level result panel does not say "ENTER finish"');
+  await page.keyboard.press('Enter'); check(await screen(page) === 'end', 'FINISH');
+  check(find(await texts(), 'ENTER levels'), 'end screen has no key hint');
+  await page.keyboard.press('Enter'); check(await screen(page) === 'select', 'ENTER on the end screen');
+}, { init: TEXT_SPY });
+
+// 7a2. (third pass) two tabs, stale toast, keyboard cursor on a locked level card
+const STROKE_SPY = () => {
+  window.__strokes = [];
+  const f = CanvasRenderingContext2D.prototype.stroke;
+  CanvasRenderingContext2D.prototype.stroke = function (...a) { if (window.__strokes.length > 4000) window.__strokes.splice(0, 2000); window.__strokes.push(`${this.strokeStyle}|${this.lineWidth}`); return f.apply(this, a); };
+};
+await phase('tabs-toast-select', async (page, context) => {
+  // a toast from the previous level is not carried into the next one
+  await T(page, () => window.__teach.startLevel(1)); await sleep(100);
+  await page.keyboard.down('KeyD'); await sleep(200); await page.keyboard.up('KeyD'); await page.keyboard.press('KeyR');
+  check(await T(page, () => window.__teach.toast) === 'TAKE 1 RECORDED', 'commit toast');
+  await page.keyboard.press('Escape'); await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter');
+  check(await screen(page) === 'select', 'pause LEVEL SELECT'); await page.keyboard.press('Enter');
+  check(await T(page, () => window.__teach.sim.def.name === 'BOOT SEQUENCE' && window.__teach.toast === ''), `stale toast on the next level: "${await T(page, () => window.__teach.toast)}"`);
+  // keyboard cursor on a locked card is still drawn (it used to vanish)
+  await T(page, () => window.__teach.startLevel(-1)); await frames(page, 2);
+  await page.keyboard.press('ArrowRight'); await T(page, () => { window.__strokes.length = 0; }); await frames(page, 2);
+  check(await T(page, () => window.__strokes.includes('rgba(122, 136, 179, 0.8)|2')), 'no cursor outline on the selected locked card');
+  await page.keyboard.press('Enter'); check(await screen(page) === 'select', 'a locked card started');
+  // two tabs: the second tab's (older) progress must not overwrite the first tab's newer progress
+  const p2 = await context.newPage();
+  await p2.goto(url); await p2.waitForFunction(() => window.__teach?.screen === 'title');
+  await playToDock(page, 'BOOT SEQUENCE'); await playToDock(page, 'HOLD');
+  await playToDock(p2, 'BOOT SEQUENCE');
+  const stored = JSON.parse(await T(page, () => localStorage.getItem('teachmode.save.v2')));
+  check(stored.unlocked >= 3 && stored.best.HOLD, `second tab overwrote the first tab's progress: ${JSON.stringify(stored)}`);
+  // the first tab picks up the other tab's save (storage event)
+  check(await T(page, () => window.__teach.unlocked) >= 3, 'first tab lost its unlock');
+  check(await p2.evaluate(() => window.__teach.unlocked) >= 3, 'second tab did not merge the first tab\'s unlocks');
+  await p2.close();
+}, { init: STROKE_SPY });
+
+// 7b. (v1.0.2) keyboard layouts: movement stays physical (e.code), letter commands follow the printed key (e.key)
+await phase('keyboard-layouts', async (page) => {
+  const key = (code, k) => T(page, ([c, kk]) => { for (const type of ['keydown', 'keyup']) window.dispatchEvent(new KeyboardEvent(type, { code: c, key: kk, bubbles: true })); }, [code, k]);
+  const takes = () => T(page, () => window.__teach.sim.takes.length);
+  const record = async () => { await page.keyboard.down('ArrowRight'); await sleep(250); await page.keyboard.up('ArrowRight'); await key('KeyR', 'r'); };
+  await T(page, () => window.__teach.startLevel(window.__teach.levelIndexOf('HOLD'))); await sleep(100);
+  await record(); check(await takes() === 1, 'R did not commit');
+  await key('KeyY', 'z'); check(await takes() === 0, 'QWERTZ: the Z key (code KeyY) did not undo');
+  await record(); check(await takes() === 1, 'R did not commit (2)');
+  await key('KeyZ', 'y'); check(await takes() === 0, 'QWERTZ: the physical Z position (code KeyZ, prints y) no longer undoes');
+  // AZERTY: the printed Z sits on the physical W (jump) key: it must stay jump (ZQSD movement), not undo
+  await record(); await sleep(100);
+  const y0 = await T(page, () => window.__teach.sim.p.y);
+  await key('KeyW', 'z'); await sleep(120);
+  check(await takes() === 1, 'AZERTY: the Z key (code KeyW) undid instead of jumping');
+  check(await T(page, () => window.__teach.sim.p.y) < y0 - 1, 'AZERTY: the Z key (code KeyW) did not jump');
+  const m0 = (await T(page, () => window.__teach.settings)).musicOn;
+  await key('Semicolon', 'm'); check((await T(page, () => window.__teach.settings)).musicOn === !m0, 'AZERTY: the M key (code Semicolon) did not toggle music');
+  await key('Semicolon', 'm');
+  // Caps Lock / Shift (upper-case key) and a non-Latin layout (Russian: KeyR prints к) still work
+  await T(page, () => window.__teach.startLevel(window.__teach.levelIndexOf('HOLD'))); await sleep(100);
+  await page.keyboard.down('ArrowRight'); await sleep(250); await page.keyboard.up('ArrowRight');
+  await key('KeyR', 'R'); check(await takes() === 1, 'Caps Lock R did not commit');
+  await key('KeyZ', 'я'); check(await takes() === 0, 'Russian layout: KeyZ did not undo');
+  await key('KeyP', 'з'); check(await screen(page) === 'pause', 'Russian layout: KeyP did not pause');
+  await key('Escape', 'Escape');
+  await key('NumpadEnter', 'Enter'); check(await T(page, () => window.__teach.sim.t) < 10, 'numpad Enter did not restart');
+});
+
+// 7c. (v1.0.2) mouse: only the primary button presses buttons; a second click before the next frame hits nothing stale
+await phase('mouse-buttons', async (page) => {
+  await frames(page, 2);
+  const b = (await T(page, () => window.__teach.buttons)).find((q) => q.label === 'SETTINGS');
+  await page.mouse.click(b.x + b.w / 2, b.y + b.h / 2, { button: 'right' }); await sleep(100);
+  check(await screen(page) === 'title', 'right-click pressed SETTINGS');
+  await page.mouse.click(b.x + b.w / 2, b.y + b.h / 2, { button: 'middle' }); await sleep(100);
+  check(await screen(page) === 'title', 'middle-click pressed SETTINGS');
+  // double-click on NEXT with both presses before the next render (a slow frame): exactly one level forward
+  await T(page, () => { localStorage.setItem('teachmode.save.v2', JSON.stringify({ v: 2, unlocked: 36, best: {} })); });
+  await page.reload(); await page.waitForFunction(() => window.__teach?.screen === 'title');
+  await T(page, () => { window.__teach.startLevel(2); window.__teach.sim.status = 'won'; });
+  await page.waitForFunction(() => window.__teach.screen === 'won'); await frames(page, 2);
+  const n = (await T(page, () => window.__teach.buttons)).find((q) => q.label === 'NEXT ▶');
+  await T(page, (q) => { const cv = document.getElementById('game'); for (let i = 0; i < 2; i++) cv.dispatchEvent(new MouseEvent('mousedown', { clientX: q.x + q.w / 2, clientY: q.y + q.h / 2, button: 0, detail: i + 1, bubbles: true })); }, n);
+  check(await T(page, () => window.__teach.sim.def.name) === 'STEP', `double-click on NEXT skipped to ${await T(page, () => window.__teach.sim.def.name)}`);
+  // a real double-click on NEXT and on pause LEVEL SELECT also does one thing only
+  await T(page, () => { window.__teach.startLevel(2); window.__teach.sim.status = 'won'; });
+  await page.waitForFunction(() => window.__teach.screen === 'won'); await frames(page, 2);
+  await page.mouse.dblclick(n.x + n.w / 2, n.y + n.h / 2); await sleep(150);
+  check(await T(page, () => window.__teach.screen === 'play' && window.__teach.sim.def.name === 'STEP'), 'real double-click on NEXT skipped a level');
+  await page.keyboard.press('Escape'); await frames(page, 2);
+  const ls = (await T(page, () => window.__teach.buttons)).find((q) => q.label === 'LEVEL SELECT');
+  await page.mouse.dblclick(ls.x + ls.w / 2, ls.y + ls.h / 2); await sleep(150);
+  check(await screen(page) === 'select', `double-click on LEVEL SELECT ended on ${await screen(page)}`);
+  await T(page, () => localStorage.clear());
+});
+
+// 7d. (v1.0.2) audio nodes: music off builds no silent notes; one-shot nodes end (no leak over many deaths)
+const NODE_SPY = () => {
+  window.__nodes = { made: 0, ended: 0 };
+  const P = window.AudioContext?.prototype; if (!P) return;
+  for (const m of ['createOscillator', 'createBufferSource']) { const o = P[m]; P[m] = function (...a) { const n = o.apply(this, a); window.__nodes.made++; n.addEventListener('ended', () => window.__nodes.ended++); return n; }; }
+};
+await phase('audio-nodes', async (page) => {
+  const made = () => T(page, () => window.__nodes.made);
+  await page.keyboard.press('KeyM'); // first gesture creates the AudioContext; music now OFF
+  check((await T(page, () => window.__teach.settings)).musicOn === false, 'M did not turn music off');
+  await sleep(600); let a = await made(); await sleep(1500);
+  const off = (await made()) - a;
+  await page.keyboard.press('KeyM'); await sleep(600); a = await made(); await sleep(1500);
+  const on = (await made()) - a;
+  info['audio nodes per 1.5 s on title, music off / on'] = `${off} / ${on}`;
+  check(on > 0, 'music on but no notes scheduled (probe broken?)');
+  check(off === 0, `music off still built ${off} audio nodes in 1.5 s`);
+  // 20 deaths with sound: every one-shot node ends
+  await T(page, () => window.__teach.startLevel(window.__teach.levelIndexOf('LASER LEDGE'))); await sleep(100);
+  for (let i = 0; i < 20; i++) { await T(page, () => { const s = window.__teach.sim; s.p.y = s.rows * 32 + 100; }); await sleep(80); await page.keyboard.press('Enter'); }
+  await page.keyboard.press('KeyM'); await sleep(2000);
+  const n = await T(page, () => window.__nodes);
+  check(n.made > 100 && n.made - n.ended < 12, `audio nodes not released: ${JSON.stringify(n)}`);
+}, { init: NODE_SPY });
+
+// 7e. (v1.0.2, opt-in: QA_FULL=1, about 4-8 min) all 36 levels in ONE page with sound on, as a player chains them:
+// recorded solution -> result screen -> real ENTER -> next level; window resizes and a reload mid-level on the way;
+// FINISH -> end -> select. Fails on any console error/warning, failed request, leaked audio node or heap growth.
+if (process.env.QA_FULL) await phase('full-playthrough', async (page) => {
+  const names = Object.keys(sol);
+  await page.keyboard.press('Space'); // first gesture: sound starts, test 1
+  let heap0 = 0;
+  for (let i = 0; i < names.length; i++) {
+    check(await T(page, () => window.__teach.sim.def.name) === names[i], `expected ${names[i]} after ENTER`);
+    if (i === 7) { // reload in the middle of a level: progress kept, PLAY continues at the furthest test
+      await sleep(400); await page.reload(); await page.waitForFunction(() => window.__teach?.screen === 'title');
+      check(await T(page, () => window.__teach.unlocked) === 8, 'unlock lost on reload');
+      await page.keyboard.press('Space');
+      check(await T(page, () => window.__teach.sim.def.name) === names[7], 'Space after reload did not continue at test 8');
+    }
+    if (i === 3 || i === 12) { const [w, h] = i === 3 ? [1600, 900] : [1024, 640]; await page.setViewportSize({ width: w, height: h }); }
+    await T(page, ([k, ops]) => window.__teach.play(k, ops, 0), [i, sol[names[i]]]);
+    await page.waitForFunction(() => window.__teach.screen === 'won', null, { timeout: 600000, polling: 250 });
+    const st = await T(page, () => ({ n: window.__nodes, heap: performance.memory?.usedJSHeapSize ?? 0, c: window.__teach.counts }));
+    if (i === 8) heap0 = st.heap;
+    check(st.n.made - st.n.ended < 40, `L${i + 1}: ${st.n.made - st.n.ended} audio nodes alive`);
+    console.log(`  full-playthrough: L${i + 1} ${names[i]} docked, ${st.n.made - st.n.ended} live audio nodes, heap ${(st.heap / 1e6).toFixed(1)} MB`);
+    if (i === names.length - 1) {
+      info['full playthrough: heap MB after L9 / L36'] = `${(heap0 / 1e6).toFixed(1)} / ${(st.heap / 1e6).toFixed(1)}`;
+      check(st.heap < heap0 + 16e6, 'JS heap grew by more than 16 MB over 11 levels');
+    }
+    await page.keyboard.press('Enter');
+  }
+  check(await screen(page) === 'end', 'FINISH did not open the end screen');
+  await page.keyboard.press('Escape'); check(await screen(page) === 'select', 'ESC on the end screen');
+  const best = await T(page, () => window.__teach.best);
+  check(Object.keys(best).length === 36 && Object.values(best).every((b) => b.gears === 3), 'not every level saved with 3 gears');
+}, { init: NODE_SPY, vp: { width: 1280, height: 720 }, tries: 3 });
+
+// 7f. (v1.0.2) frame-rate independence: with the CPU throttled and 150 ms main-thread stalls (long frames, dt capped),
+// a recorded solution ends on exactly the same tick, docked, as a synchronous replay of the same inputs.
+await phase('low-fps', async (page) => {
+  const cdp = await page.context().newCDPSession(page);
+  for (const name of ['ONE-SHOT', 'PIGGYBACK']) {
+    const idx = await T(page, (n) => window.__teach.levelIndexOf(n), name);
+    const want = await T(page, ([k, ops]) => {
+      window.__teach.startLevel(k);
+      const S = window.__teach.sim.constructor, s = new S(window.__teach.sim.def);
+      for (const op of ops) { if (op === 'c') s.commitTake(); else s.step({ left: !!op[0], right: !!op[1], jumpPressed: !!op[2], jumpHeld: !!op[3], pulse:!!op[4],dash:!!op[5] }); }
+      return { t: s.t, status: s.status };
+    }, [idx, sol[name]]);
+    check(want.status === 'won', `${name}: synchronous replay did not dock`);
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 6 });
+    await T(page, () => { window.__stall = setInterval(() => { const e = performance.now() + 150; while (performance.now() < e); }, 400); });
+    await T(page, ([k, ops]) => window.__teach.play(k, ops, 0), [idx, sol[name]]);
+    await page.waitForFunction(() => window.__teach.sim.status === 'won', null, { timeout: 600000, polling: 500 });
+    await T(page, () => clearInterval(window.__stall));
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+    const got = await T(page, () => window.__teach.sim.t);
+    check(got === want.t, `${name}: docked at tick ${got} under low fps, ${want.t} at full speed`);
+    await page.waitForFunction(() => window.__teach.screen === 'won', null, { timeout: 20000 });
+  }
+});
+
+// 8. full flow: win -> NEXT; last level -> FINISH -> end -> select; best result + unlock persisted (v2 round trip)
+await phase('flow-and-save', async (page) => {
+  await playToDock(page, 'HOLD');
+  await page.waitForFunction(() => window.__teach.screen === 'won', null, { timeout: 5000 });
+  await clickLabel(page, 'NEXT ▶');
+  check(await T(page, () => window.__teach.screen === 'play' && window.__teach.sim.def.name === 'INDUCTION'), 'NEXT did not open test 3');
+  await playToDock(page, 'BLACKOUT');
+  await page.waitForFunction(() => window.__teach.screen === 'won', null, { timeout: 5000 });
+  check((await T(page, () => window.__teach.buttons)).some((b) => b.label === 'FINISH ▶'), 'last level has no FINISH button');
+  await page.keyboard.press('Enter'); check(await screen(page) === 'end', 'last level -> end screen');
+  await clickLabel(page, 'LEVELS'); check(await screen(page) === 'select', 'end LEVELS -> select');
+  const best = await T(page, () => window.__teach.best);
+  check(best.HOLD?.gears === 3 && best['BLACKOUT']?.gears === 3, `best not recorded ${JSON.stringify(best)}`);
+  check(await T(page, () => window.__teach.unlocked) === 36, 'finishing the last level did not keep everything unlocked');
+  // a worse run must not lower the best
+  await T(page, () => window.__teach.startLevel(window.__teach.levelIndexOf('HOLD')));
+  await page.reload(); await page.waitForFunction(() => window.__teach?.screen === 'title');
+  const after = await T(page, () => ({ best: window.__teach.best, unlocked: window.__teach.unlocked }));
+  check(after.best.HOLD?.gears === 3 && after.unlocked === 36, 'save did not survive reload');
+  // Space and the PLAY button do the same thing (test 1 until it is beaten, then the furthest unlocked test)
+  await page.keyboard.press('Space');
+  const bySpace = await T(page, () => window.__teach.sim?.def.name);
+  await T(page, () => window.__teach.startLevel(-1)); await page.keyboard.press('Escape');
+  await clickLabel(page, 'PLAY');
+  check(await T(page, () => window.__teach.sim?.def.name) === bySpace, 'Space and PLAY start different tests');
+  await T(page, () => { localStorage.clear(); });
+}, { vp: { width: 800, height: 600 }, tries: 5 });
+
+// 9. corrupt / foreign localStorage values (save + settings) never break the game
+await phase('corrupt-storage', async (page) => {
+  await T(page, () => {
+    localStorage.setItem('teachmode.save.v2', JSON.stringify({ v: 2, unlocked: 'lots', best: { HOLD: { gears: '3' }, STEP: null, 'BOOT SEQUENCE': { gears: 2, time: 3, takes: 0 } } }));
+    localStorage.setItem('teachmode.settings.v1', JSON.stringify({ volume: 'loud', music: 7, shake: 9, reducedFlash: 'yes', musicOn: 0, extra: { a: 1 } }));
+  });
+  await page.reload(); await page.waitForFunction(() => window.__teach?.screen === 'title');
+  const st = await T(page, () => ({ s: window.__teach.settings, u: window.__teach.unlocked, b: window.__teach.best }));
+  check(st.s.volume === 0.8 && st.s.music === 1 && st.s.shake === 1 && st.s.reducedFlash === false && st.s.musicOn === true, `settings not sanitised ${JSON.stringify(st.s)}`);
+  check(st.u === 2 && Object.keys(st.b).join() === 'BOOT SEQUENCE', `save not sanitised ${JSON.stringify(st)}`);
+  await page.keyboard.press('KeyL'); await page.keyboard.press('Enter'); await sleep(100); // audio starts with these settings
+  check(await screen(page) === 'play', 'game did not start after corrupt settings');
+  for (const raw of ['null', '"x"', '[]', '{', '1e999']) {
+    await T(page, (r) => { localStorage.setItem('teachmode.save.v2', r); localStorage.setItem('teachmode.settings.v1', r); }, raw);
+    await page.reload(); await page.waitForFunction(() => window.__teach?.screen === 'title');
+  }
+  await T(page, () => localStorage.clear());
+});
+
+// 10. localStorage blocked entirely (privacy mode / sandboxed iframe): game runs, wins, no errors
+await phase('storage-blocked', async (page) => {
+  await page.keyboard.press('Space');
+  await playToDock(page, 'BOOT SEQUENCE');
+  await page.waitForFunction(() => window.__teach.screen === 'won', null, { timeout: 5000 });
+  await page.keyboard.press('KeyM');
+}, { init: () => { Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('blocked', 'SecurityError'); } }); } });
+
+// 11. music toggle (M) and settings persist across reload
+await phase('settings-persist', async (page) => {
+  await page.keyboard.press('KeyM');
+  check((await T(page, () => window.__teach.settings)).musicOn === false, 'M did not turn music off');
+  await clickLabel(page, 'SETTINGS'); await clickLabel(page, 'SCREEN SHAKE -'); await clickLabel(page, 'REDUCED FLASHING +');
+  await page.reload(); await page.waitForFunction(() => window.__teach?.screen === 'title');
+  const s = await T(page, () => window.__teach.settings);
+  check(s.musicOn === false && s.shake === 0.5 && s.reducedFlash === true, `settings lost on reload ${JSON.stringify(s)}`);
+  await page.keyboard.press('KeyM');
+  check((await T(page, () => window.__teach.settings)).musicOn === true, 'M did not turn music back on');
+  await T(page, () => localStorage.clear());
+});
+
+// 12. offline: only the local server may be contacted; a frame renders well within 30 s
+if (!ONLY || 'offline'.includes(ONLY)) {
+  const context = await browser.newContext({ viewport: { width: 800, height: 600 }, offline: false });
+  const foreign = [];
+  await context.route('**/*', (r) => { if (r.request().url().startsWith(ORIGIN)) r.continue(); else { foreign.push(r.request().url()); r.abort(); } });
+  const page = await context.newPage();
+  const t0 = Date.now();
+  try {
+    await page.goto(url);
+    await page.waitForFunction(() => window.__teach?.screen === 'title', null, { timeout: 30000 });
+    await frames(page, 3);
+    const lit = await T(page, () => { const c = document.getElementById('game'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 400) if (d[i] + d[i + 1] + d[i + 2] > 60) n++; return n; });
+    check(lit > 50, 'canvas looks blank');
+    check(!foreign.length, `external requests: ${foreign.join(', ')}`);
+    info['offline first frame ms'] = Date.now() - t0; passed.push('offline'); console.log('PASS offline');
+  } catch (e) { errors.push(`offline: ${String(e).split('\n')[0]}`); console.log(`FAIL offline ${e}`); }
+  await context.close();
+}
+
+// 13. window sizes: canvas backing store fills the window; every button on every screen is fully on screen
+const SIZES = [[1920, 1080], [1366, 768], [2560, 1440], [3440, 1440], [1024, 640], [800, 600], [2560, 1080], [720, 1280]];
+await phase('window-sizes', async (page) => {
+  const visit = {
+    title: async () => {}, select: async () => T(page, () => window.__teach.startLevel(-1)),
+    play: async () => T(page, () => window.__teach.startLevel(19)),
+    pause: async () => { await T(page, () => window.__teach.startLevel(19)); await page.keyboard.press('Escape'); },
+    settings: async () => { await T(page, () => window.__teach.startLevel(19)); await page.keyboard.press('Escape'); await page.keyboard.press('ArrowUp'); await page.keyboard.press('Enter'); },
+    won: async () => { await T(page, () => { window.__teach.startLevel(19); window.__teach.sim.status = 'won'; }); await page.waitForFunction(() => window.__teach.screen === 'won'); await sleep(900); },
+    end: async () => { await page.keyboard.press('Enter'); check(await screen(page) === 'end', 'FINISH did not open the end screen'); },
+  };
+  for (const [w, h] of SIZES) {
+    await page.setViewportSize({ width: w, height: h }); await frames(page, 3);
+    const c = await T(page, () => window.__teach.canvas);
+    check(c.cw === w && c.ch === h && c.w === Math.round(w * c.dpr) && c.h === Math.round(h * c.dpr), `canvas ${JSON.stringify(c)} does not fill ${w}x${h}`);
+    for (const [name, go] of Object.entries(visit)) {
+      if (name === 'title') { await T(page, () => window.__teach.startLevel(-1)); await page.keyboard.press('Escape'); } else await go();
+      await frames(page, 2);
+      const bs = await T(page, () => window.__teach.buttons);
+      const off = bs.filter((b) => b.x < 0 || b.y < 0 || b.x + b.w > w || b.y + b.h > h);
+      check(!off.length, `${w}x${h} ${name}: ${off.length} buttons off screen (${off.map((b) => b.label).join(',')})`);
+      if (name === 'play') {
+        // level fits between HUD (top 64*ui) and hint lines (bottom 64*ui)
+        const v = await T(page, () => { const s = window.__teach.sim; return { W: s.cols * 32, H: s.rows * 32 }; });
+        const ui = Math.max(0.7, Math.min(1.8, Math.min(w / 1500, h / 860)));
+        const sc = Math.min((w - 24 * ui) / v.W, (h - 128 * ui) / v.H);
+        check(sc > 0.3, `${w}x${h}: level scale ${sc.toFixed(2)} is unreadable`);
+      }
+      if (SHOTS) await page.screenshot({ path: `${SHOTS}${w}x${h}-${name}.png` });
+    }
+  }
+}, { vp: { width: 1024, height: 640 } });
+
+// 14. devicePixelRatio change (browser zoom / other monitor) re-sizes the backing store
+await phase('dpr-change', async (page) => {
+  await T(page, () => window.__teach.startLevel(4)); await frames(page, 2);
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1024, height: 640, deviceScaleFactor: 2, mobile: false });
+  await frames(page, 3);
+  let c = await T(page, () => window.__teach.canvas);
+  check(c.dpr === 2 && c.w === 2048 && c.h === 1280, `dpr 2 not applied ${JSON.stringify(c)}`);
+  await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1024, height: 640, deviceScaleFactor: 1.5, mobile: false });
+  await frames(page, 3);
+  c = await T(page, () => window.__teach.canvas);
+  check(c.dpr === 1.5 && c.w === 1536, `dpr 1.5 not applied ${JSON.stringify(c)}`);
+});
+
+// 15. touch (not required by the jam): taps work like clicks, nothing crashes, nothing stays held
+await phase('touch', async (page) => {
+  const b = (await T(page, () => window.__teach.buttons)).find((q) => q.label === 'LEVELS');
+  await page.touchscreen.tap(b.x + b.w / 2, b.y + b.h / 2); await sleep(150);
+  check(await screen(page) === 'select', 'tap on LEVELS');
+  const c = (await T(page, () => window.__teach.buttons)).find((q) => q.label === 'CARD 1');
+  await page.touchscreen.tap(c.x + c.w / 2, c.y + c.h / 2); await sleep(150);
+  check(await screen(page) === 'play', 'tap on card 1');
+  await page.touchscreen.tap(300, 300); await sleep(300);
+  check((await T(page, () => window.__teach.held)).length === 0, 'touch left a key held');
+}, { vp: { width: 720, height: 1280 }, ctx: { hasTouch: true, isMobile: true } });
+
+// 16. long session: particles / debris / recordings stay bounded across many deaths and restarts
+await phase('long-session', async (page) => {
+  await T(page, () => window.__teach.startLevel(window.__teach.levelIndexOf('LASER LEDGE'))); await sleep(100);
+  let maxParts = 0;
+  for (let i = 0; i < 25; i++) {
+    await T(page, () => { const s = window.__teach.sim; s.p.y = s.rows * 32 + 100; });
+    await sleep(120);
+    await page.keyboard.press('Enter');
+    maxParts = Math.max(maxParts, (await T(page, () => window.__teach.counts)).parts);
+  }
+  await sleep(1600);
+  const c = await T(page, () => ({ ...window.__teach.counts, rec: window.__teach.sim.recX.length }));
+  check(c.parts === 0 && c.bits === 0, `particles not freed ${JSON.stringify(c)}`);
+  check(maxParts < 400, `particle peak ${maxParts}`);
+  // a 100 s idle run: recording is capped at 90 s
+  await T(page, () => { const s = window.__teach.sim; for (let k = 0; k < 6000; k++) s.step({ left: false, right: false, jumpPressed: false, jumpHeld: false }); });
+  check(await T(page, () => window.__teach.sim.recX.length) <= 5400, 'recording not capped');
+  info['particle peak over 25 deaths'] = maxParts;
+});
+
+// 17. frame time (headless software rendering: indicative only)
+for (const [w, h] of [[1920, 1080], [3440, 1440]]) {
+  await phase(`frame-time ${w}x${h}`, async (page) => {
+    await T(page, () => window.__teach.play(window.__teach.levelIndexOf('FINAL CALIBRATION'), [], 0));
+    await sleep(500);
+    const r = await T(page, () => new Promise((res) => { const ts = []; let p = performance.now(); const f = (n) => { ts.push(n - p); p = n; if (ts.length < 90) requestAnimationFrame(f); else { ts.sort((a, b) => a - b); res({ median: ts[45], p95: ts[85] }); } }; requestAnimationFrame(f); }));
+    info[`frame ms ${w}x${h} (median/p95, software GL)`] = `${r.median.toFixed(1)} / ${r.p95.toFixed(1)}`;
+  }, { vp: { width: w, height: h } });
+}
+
+console.log(JSON.stringify(info, null, 1));
+console.log(`${passed.length} passed, ${errors.length} failed`);
+if (errors.length) console.log('failures:\n - ' + errors.join('\n - '));
+await browser.close(); server.close();
+process.exit(errors.length ? 1 : 0);

@@ -1,0 +1,362 @@
+[
+  {
+    "mission": 1,
+    "name": "BOOT SEQUENCE",
+    "memory": [
+      11,
+      12
+    ],
+    "par": 7,
+    "extraJump": -1
+  },
+  {
+    "mission": 2,
+    "name": "HOLD",
+    "memory": [
+      21,
+      12
+    ],
+    "par": 6,
+    "extraJump": 215
+  },
+  {
+    "mission": 3,
+    "name": "INDUCTION",
+    "memory": [
+      13,
+      8
+    ],
+    "par": 7,
+    "extraJump": 95
+  },
+  {
+    "mission": 4,
+    "name": "STEP",
+    "memory": [
+      21,
+      12
+    ],
+    "par": 9,
+    "extraJump": 445
+  },
+  {
+    "mission": 5,
+    "name": "VEIL",
+    "memory": [
+      4,
+      12
+    ],
+    "par": 6,
+    "extraJump": 10
+  },
+  {
+    "mission": 6,
+    "name": "STACK",
+    "memory": [
+      19,
+      8
+    ],
+    "par": 12,
+    "extraJump": 858
+  },
+  {
+    "mission": 7,
+    "name": "BELT DRIVE",
+    "memory": [
+      16,
+      12
+    ],
+    "par": 8,
+    "extraJump": 285
+  },
+  {
+    "mission": 8,
+    "name": "RELAY",
+    "memory": [
+      21,
+      12
+    ],
+    "par": 6,
+    "extraJump": 327
+  },
+  {
+    "mission": 9,
+    "name": "TIDAL LOCK",
+    "memory": [
+      17,
+      12
+    ],
+    "par": 10,
+    "extraJump": 343
+  },
+  {
+    "mission": 10,
+    "name": "FREEZE FRAME",
+    "memory": [
+      18,
+      9
+    ],
+    "par": 8,
+    "extraJump": 375
+  },
+  {
+    "mission": 11,
+    "name": "SHATTER",
+    "memory": [
+      9,
+      12
+    ],
+    "par": 7,
+    "extraJump": 93
+  },
+  {
+    "mission": 12,
+    "name": "BACKFEED",
+    "memory": [
+      22,
+      12
+    ],
+    "par": 13,
+    "extraJump": 744
+  },
+  {
+    "mission": 13,
+    "name": "LASER LEDGE",
+    "memory": [
+      15,
+      12
+    ],
+    "par": 9,
+    "extraJump": 356
+  },
+  {
+    "mission": 14,
+    "name": "POWER LIFT",
+    "memory": [
+      15,
+      12
+    ],
+    "par": 10,
+    "extraJump": 356
+  },
+  {
+    "mission": 15,
+    "name": "DEAD DROP",
+    "memory": [
+      21,
+      8
+    ],
+    "par": 7,
+    "extraJump": 345
+  },
+  {
+    "mission": 16,
+    "name": "ONE-SHOT",
+    "memory": [
+      18,
+      12
+    ],
+    "par": 8,
+    "extraJump": 324
+  },
+  {
+    "mission": 17,
+    "name": "FOLD",
+    "memory": [
+      8,
+      5
+    ],
+    "par": 9,
+    "extraJump": 330
+  },
+  {
+    "mission": 18,
+    "name": "DOUBLE TAP",
+    "memory": [
+      22,
+      12
+    ],
+    "par": 5,
+    "extraJump": 229
+  },
+  {
+    "mission": 19,
+    "name": "PIGGYBACK",
+    "memory": [
+      24,
+      4
+    ],
+    "par": 10,
+    "extraJump": 763
+  },
+  {
+    "mission": 20,
+    "name": "RUSH HOUR",
+    "memory": [
+      20,
+      12
+    ],
+    "par": 8,
+    "extraJump": 436
+  },
+  {
+    "mission": 21,
+    "name": "SWITCHBACK",
+    "memory": [
+      16,
+      3
+    ],
+    "par": 9,
+    "extraJump": 319
+  },
+  {
+    "mission": 22,
+    "name": "UPSWING",
+    "memory": [
+      22,
+      8
+    ],
+    "par": 10,
+    "extraJump": 539
+  },
+  {
+    "mission": 23,
+    "name": "FLASHPOINT",
+    "memory": [
+      7,
+      12
+    ],
+    "par": 9,
+    "extraJump": 143
+  },
+  {
+    "mission": 24,
+    "name": "TOWER",
+    "memory": [
+      16,
+      12
+    ],
+    "par": 14,
+    "extraJump": 123
+  },
+  {
+    "mission": 25,
+    "name": "HIGH TREASON",
+    "memory": [
+      16,
+      6
+    ],
+    "par": 8,
+    "extraJump": 366
+  },
+  {
+    "mission": 26,
+    "name": "SHAFT",
+    "memory": [
+      15,
+      12
+    ],
+    "par": 13,
+    "extraJump": 140
+  },
+  {
+    "mission": 27,
+    "name": "BELTWAY",
+    "memory": [
+      24,
+      12
+    ],
+    "par": 13,
+    "extraJump": 868
+  },
+  {
+    "mission": 28,
+    "name": "SPLINTER",
+    "memory": [
+      19,
+      12
+    ],
+    "par": 7,
+    "extraJump": 362
+  },
+  {
+    "mission": 29,
+    "name": "OPEN LOOP",
+    "memory": [
+      9,
+      12
+    ],
+    "par": 9,
+    "extraJump": 83
+  },
+  {
+    "mission": 30,
+    "name": "CROSSFIRE",
+    "memory": [
+      14,
+      12
+    ],
+    "par": 7,
+    "extraJump": 327
+  },
+  {
+    "mission": 31,
+    "name": "DRY RUN",
+    "memory": [
+      22,
+      12
+    ],
+    "par": 13,
+    "extraJump": 935
+  },
+  {
+    "mission": 32,
+    "name": "UNDERTOW",
+    "memory": [
+      6,
+      5
+    ],
+    "par": 11,
+    "extraJump": 371
+  },
+  {
+    "mission": 33,
+    "name": "FINAL CALIBRATION",
+    "memory": [
+      13,
+      9
+    ],
+    "par": 17,
+    "extraJump": 714
+  },
+  {
+    "mission": 34,
+    "name": "DOUBLE HELIX",
+    "memory": [
+      17,
+      5
+    ],
+    "par": 8,
+    "extraJump": 216
+  },
+  {
+    "mission": 35,
+    "name": "EVENT HORIZON",
+    "memory": [
+      9,
+      12
+    ],
+    "par": 7,
+    "extraJump": 137
+  },
+  {
+    "mission": 36,
+    "name": "BLACKOUT",
+    "memory": [
+      13,
+      6
+    ],
+    "par": 11,
+    "extraJump": 479
+  }
+]

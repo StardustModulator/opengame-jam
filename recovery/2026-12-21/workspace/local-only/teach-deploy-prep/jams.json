@@ -1,0 +1,90 @@
+{
+  "type": "result",
+  "command": "jams",
+  "data": {
+    "jams": [
+      {
+        "slug": "global-ai-game-jam-2026",
+        "name": "Game Jam #1",
+        "state": "open",
+        "acceptingEntries": true,
+        "startsAt": "2026-11-18T05:00:00.000Z",
+        "endsAt": "2026-12-19T08:00:00.000Z",
+        "rulesUrl": "https://opengame.io/rules",
+        "tracks": [
+          {
+            "key": "shooter-survival",
+            "name": "Shooter & survival",
+            "kind": "theme"
+          },
+          {
+            "key": "action-adventure",
+            "name": "Action & adventure",
+            "kind": "theme"
+          },
+          {
+            "key": "rpg",
+            "name": "RPG",
+            "kind": "theme"
+          },
+          {
+            "key": "platformer",
+            "name": "Platformer",
+            "kind": "theme"
+          },
+          {
+            "key": "strategy",
+            "name": "Strategy",
+            "kind": "theme"
+          },
+          {
+            "key": "simulation-management",
+            "name": "Simulation & management",
+            "kind": "theme"
+          },
+          {
+            "key": "racing-sports",
+            "name": "Racing & sports",
+            "kind": "theme"
+          },
+          {
+            "key": "fighting",
+            "name": "Fighting",
+            "kind": "theme"
+          },
+          {
+            "key": "puzzle-casual",
+            "name": "Puzzle & casual",
+            "kind": "theme"
+          },
+          {
+            "key": "party-social-sandbox",
+            "name": "Party, social & sandbox",
+            "kind": "theme"
+          },
+          {
+            "key": "elevenlabs",
+            "name": "Best use of the ElevenLabs API",
+            "kind": "sponsor"
+          },
+          {
+            "key": "fal",
+            "name": "Best use of fal",
+            "kind": "sponsor"
+          },
+          {
+            "key": "meshy",
+            "name": "Best use of Meshy AI",
+            "kind": "sponsor"
+          }
+        ]
+      }
+    ],
+    "message": "Game Jam #1 (global-ai-game-jam-2026)  Open until 18 December, 11:59 pm PT\n  Genre tracks    shooter-survival, action-adventure, rpg, platformer, strategy, simulation-management, racing-sports, fighting, puzzle-casual, party-social-sandbox\n  Sponsor tracks  elevenlabs, fal, meshy\n  Rules           https://opengame.io/rules"
+  },
+  "ok": true,
+  "url": null,
+  "next": null,
+  "findings": [],
+  "notices": []
+}
