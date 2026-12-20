@@ -10,6 +10,9 @@ import { C, rr, glow, gear, drawBot, renderTiles } from './draw';
 import { initAudio, sfx, toggleMusic, isMusicOn, applyVolumes, setHostMuted, sfxTimerTick, sfxButton, sfxShatter } from './audio';
 import { settings, saveSettings } from './settings';
 import { loadBlackout, loadSave, mergeSave, SAVE_KEY, SAVE_KEY_V2, SAVE_KEY_V1, type Best, type Save } from './save';
+import { FACE, label, resetType, wrap } from './type';
+import { captureRun, newLog, noteEvents, reviewProgram, reviewText, type Clear, type Run } from './review';
+import { showReview, type ReviewAction } from './coach';
 
 // ---------- canvas & sizing ----------
 const cv = document.getElementById('game') as HTMLCanvasElement;
@@ -30,6 +33,8 @@ function resize() {
 }
 window.addEventListener('resize', resize);
 resize();
+// Play never waits for the font. When it arrives, drop widths and tile labels measured with the fallback face.
+document.fonts?.load(`16px ${FACE}`).then(() => { resetType(); tileCacheKey = ''; }).catch(() => { /* keep the fallback face */ });
 
 // ---------- save ----------
 let save: Save = { v: 3, unlocked: 1, best: {} };
@@ -70,7 +75,7 @@ syncMemories();
 window.addEventListener('storage',e=>{if(e.key==='teachmode.memories.v1')syncMemories();});
 function scanning() {return screen==='play' && held.has('KeyH') && sim?.status==='play' && !playback;}
 function rehearse() { rehearsal=true; screen='select'; selIndex=0; }
-type Screen = 'title' | 'select' | 'play' | 'pause' | 'won' | 'end' | 'settings';
+type Screen = 'title' | 'select' | 'play' | 'pause' | 'won' | 'review' | 'end' | 'settings';
 let settingsBack: Screen = 'title';
 let setIndex = 0;
 let screen: Screen = 'title';
@@ -87,19 +92,20 @@ const JUMP = ['Space', 'KeyW', 'ArrowUp'];
 // Backspace is undo and must never navigate.
 const NO_DEFAULT = ['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab', 'Backspace'];
 const releaseAll = () => { held.clear(); pulseQueued = dashQueued = jumpQueued = false; };
-// Movement/jump stay physical (e.code: the WASD position on every layout). The letter commands R, Z, M, P, L
+// Movement/jump stay physical (e.code: the WASD position on every layout). The letter commands R, Z, M, P, L, E, B, C
 // follow the printed key, so "Z undo" works on QWERTZ (Z is KeyY there) and "M music" on AZERTY (M is Semicolon).
 // A layout whose letters are not Latin (e.key 'к') falls back to e.code.
 const MOVE_CODES = ['KeyW', 'KeyA', 'KeyS', 'KeyD'];
 function commandCode(code: string, key: string) {
   if (code === 'NumpadEnter') return 'Enter';
   const k = key.length === 1 ? key.toLowerCase() : '';
-  return k && 'rzmpleb'.includes(k) && !MOVE_CODES.includes(code) ? `Key${k.toUpperCase()}` : code;
+  return k && 'rzmplebc'.includes(k) && !MOVE_CODES.includes(code) ? `Key${k.toUpperCase()}` : code;
 }
 window.addEventListener('keydown', (e) => {
   // browser/OS shortcuts (Ctrl+R, Cmd+W, Alt+Tab...) are not game input; on macOS the letter's keyup never
   // arrives while Cmd is held, so holding it would leave the robot running
   if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (screen === 'review') return; // the dialog has its own native Tab, scroll, Enter and Escape
   initAudio();
   if (NO_DEFAULT.includes(e.code)) e.preventDefault();
   if (e.repeat) return;
@@ -160,6 +166,7 @@ function onKey(code: string) {
   if (screen === 'won') {
     if (code === 'Enter' || code === 'Space') nextLevel();
     else if (code === 'KeyR' || code === 'Backspace') startLevel(levelIndex);
+    else if (code === 'KeyC') openReview();
     else if (code === 'Escape') goSelect();
     return;
   }
@@ -204,6 +211,25 @@ let toastText = '', toastT = 0, timerTicks = 0;
 let lastResult: Best & { newBest: boolean } = { gears: 0, time: 0, takes: 0, newBest: false };
 const toast = (s: string) => { toastText = s; toastT = 1.6; };
 
+// ---------- run review (after a clear; reads the finished run, saves nothing) ----------
+const reviewDialog = document.getElementById('review') as HTMLDialogElement;
+const lastClears = new Map<string, Clear>(); // this session only, for "your last clear"
+let runLog = newLog(), lastRun: Run | null = null, reviewFailed = false;
+function openReview() {
+  if (!lastRun) return;
+  releaseAll();
+  try {
+    showReview(reviewDialog, { program: reviewProgram(lastRun), text: reviewText(lastRun), onAction: leaveReview });
+    screen = 'review';
+  } catch { reviewFailed = true; if (reviewDialog.open) reviewDialog.close(); } // the result panel stays usable
+}
+function leaveReview(action: ReviewAction) {
+  if (screen !== 'review') return;
+  if (action === 'retry') startLevel(levelIndex); else if (action === 'next') nextLevel(); else screen = 'won';
+  reviewDialog.close(); cv.focus();
+}
+reviewDialog.addEventListener('close', () => { if (screen === 'review' && !reviewDialog.open) { screen = 'won'; cv.focus(); } }); // Escape
+
 interface Particle { x: number; y: number; vx: number; vy: number; life: number; max: number; size: number; color: string; grav: number; }
 const parts: Particle[] = [];
 function burst(x: number, y: number, n: number, color: string, speed: number, grav = 0.15, size = 2.5, up = false) {
@@ -227,6 +253,7 @@ function startLevel(i: number, roll?: number) {
   if (!rehearsal && !save.encounters) persist();
   const rolls = save.encounters ?? (rehearsalRolls ??= drawEncounters());
   playback = null; bits.length = 0;
+  runLog = newLog(); lastRun = null; reviewFailed = false;
   levelIndex = i; sim = new Sim(LEVELS[i], roll ?? rolls[LEVELS[i].name] ?? 1);
   screen = 'play'; levelIntro = 2.2; tileCacheKey = ''; parts.length = 0;
   toastT = 0; // a toast from the previous level (TAKE 1 RECORDED, OUT OF TAPE) does not belong to this one
@@ -301,6 +328,8 @@ function onWin(x: number, y: number) {
   if(!rehearsal && sim.hasMemory)syncMemories(sim.def.name);
   if (!rehearsal) { save.unlocked = Math.max(save.unlocked, Math.min(LEVELS.length, levelIndex + 2)); persist(); }
   lastResult = { gears, time: secs, takes, newBest };
+  lastRun = captureRun(sim, runLog, { mission: levelIndex + 1, total: LEVELS.length, practice: rehearsal, gears, before: lastClears.get(sim.def.name) ?? null });
+  lastClears.set(sim.def.name, { time: secs, takes, faults: lastRun.faults });
   wonTimer = 0;
   winDelay = 0.7;
 }
@@ -342,6 +371,7 @@ function tick() {
       toast('◆ MEMORY   /   EXTRACT TO SAVE');
     }
     if (sim.p.onGround && Math.floor(sim.p.walk / Math.PI) !== Math.floor(prevWalk / Math.PI)) sfx.step();
+    noteEvents(runLog, sim);
     handleEvents(sim.events);
     if (sim.status === 'play') for (let i = 0; i < sim.takes.length; i++) {
       if (sim.t === sim.takes[i].len - 1) {
@@ -364,10 +394,10 @@ function tick() {
 }
 
 // ---------- render ----------
-const MONO = 'ui-monospace, "SF Mono", Menlo, Consolas, monospace';
 const SELECT_COLS = 6;
 let selectRects: { x: number; y: number; w: number; h: number }[] = [];
-const SANS = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+// Ultraviolet accents for menus. In play, cyan, amber and violet keep their gameplay meanings.
+const UV = { pale: '#e7e7ff', soft: '#cecbff', line: '#997eff', on: 'rgba(130,84,238,0.42)', off: 'rgba(28,17,54,0.88)', edge: 'rgba(153,126,255,0.5)', panel: 'rgba(19,10,38,0.96)' };
 let ui = 1;
 // hint and key-legend text never drops below a readable pixel size on small windows (ui bottoms out at 0.7)
 const small = (size: number, min = 11) => Math.max(min, size * ui);
@@ -378,7 +408,7 @@ function background() {
   if (screen==='play') ctx.fillStyle='#0a1128';
   else {
     const g=ctx.createLinearGradient(0,0,0,ch);
-    g.addColorStop(0,'#0b1330');g.addColorStop(1,C.bg0);
+    g.addColorStop(0,'#29094a');g.addColorStop(1,C.bg0);
     ctx.fillStyle=g;
   }
   ctx.fillRect(0,0,cw,ch);
@@ -401,7 +431,7 @@ function render() {
   ui = Math.max(0.7, Math.min(1.8, Math.min(cw / 1500, ch / 860)));
   buttons = []; renderedMenu = activeMenu();
   if(screen!=='title' && screen!=='select')background();
-  if ((screen === 'play' || screen === 'pause' || screen === 'won') && sim) renderLevel(sim);
+  if ((screen === 'play' || screen === 'pause' || screen === 'won' || screen === 'review') && sim) renderLevel(sim);
   if (screen === 'title') renderTitle();
   else if (screen === 'select') renderSelect();
   else if (screen === 'pause') renderPause();
@@ -414,20 +444,19 @@ function render() {
   if (flash > 0.02 && !settings.reducedFlash) { ctx.fillStyle = `rgba(255,190,110,${flash * 0.35})`; ctx.fillRect(0, 0, cw, ch); }
 }
 
-function text(s: string, x: number, y: number, size: number, color: string, align: CanvasTextAlign = 'left', font = MONO, weight = 'bold') {
-  ctx.font = `${weight} ${Math.round(size)}px ${font}`; ctx.textAlign = align; ctx.textBaseline = 'middle';
-  ctx.fillStyle = color;
-  if (align==='center' && x===cw/2 && y>ch-62*ui)ctx.fillText(s,x,y,cw-22);
-  else ctx.fillText(s,x,y);
+// Window-centred lines always fit the window; other callers pass the room they have.
+function text(s: string, x: number, y: number, size: number, color: string, align: CanvasTextAlign = 'left', max = align === 'center' && x === cw / 2 ? cw - 22 : Infinity) {
+  ctx.textAlign = align; ctx.textBaseline = 'middle'; ctx.fillStyle = color;
+  return label(ctx, s, x, y, size, max);
 }
-function button(label: string, x: number, y: number, w: number, h: number, act: () => void, active = false) {
+function button(caption: string, x: number, y: number, w: number, h: number, act: () => void, active = false) {
   const hover = mouse.x >= x && mouse.x <= x + w && mouse.y >= y && mouse.y <= y + h;
   const on = hover || active;
   rr(ctx, x, y, w, h, 8 * ui);
-  ctx.fillStyle = on ? 'rgba(79,243,255,0.16)' : 'rgba(20,30,60,0.75)'; ctx.fill();
-  ctx.strokeStyle = on ? C.cyan : 'rgba(79,243,255,0.35)'; ctx.lineWidth = 1.5; ctx.stroke();
-  text(label, x + w / 2, y + h / 2 + 1, 16 * ui, on ? C.white : C.dim, 'center');
-  buttons.push({ x, y, w, h, act, label });
+  ctx.fillStyle = on ? UV.on : UV.off; ctx.fill();
+  ctx.strokeStyle = on ? UV.pale : UV.edge; ctx.lineWidth = 1.5; ctx.stroke();
+  text(caption, x + w / 2, y + h / 2 + 1, small(16, 13), on ? '#ffffff' : UV.soft, 'center', w - 20 * ui);
+  buttons.push({ x, y, w, h, act, label: caption });
 }
 
 // All hazard timing comes from simulation ticks; the visible gap is the real safe interval.
@@ -472,7 +501,7 @@ function renderDevices(s:Sim) {
       }
       if(!mesh && s.tileAt(x/T,y/T-1)!=='|') {
         ctx.fillStyle='#101527';ctx.fillRect(cx-28,y+4,56,16);
-        text(on?'WAIT':cycle>125?'CLOSE':'GO',cx,y+12,11,col,'center');
+        text(on?'WAIT':cycle>125?'CLOSE':'GO',cx,y+12,11,col,'center',52);
         ctx.fillStyle=col;ctx.fillRect(cx-28,y+20,56*(on?(80-cycle)/80:(144-cycle)/64),2);
       }
     }
@@ -500,11 +529,11 @@ function lockHud(s:Sim) {
     ctx.fillStyle='#070c17f5';ctx.strokeStyle=r?'#da4164':'#45b7b1';ctx.lineWidth=1.5;
     rr(ctx,-227,-31,454,62,7);ctx.fill();ctx.stroke();
     if(r){
-      text(`ROGUE   /   TAPE 0${r.index+1}   /   ${r.hp} ${r.hp===1?'HIT':'HITS'} LEFT`,0,-12,15,'#ff6d7f','center');
-      text(s.canParry?'E   /   COUNTER NOW':r.delay?(r.hp===1?'ONE LEFT   /   WAIT FOR CYAN':'WAIT FOR CYAN   /   E ON EACH OPENING'):'DRAW IT INTO THE RING     /     E ON CYAN',0,11,14,s.canParry?C.cyan:C.white,'center');
+      text(`ROGUE   /   TAPE 0${r.index+1}   /   ${r.hp} ${r.hp===1?'HIT':'HITS'} LEFT`,0,-12,15,'#ff6d7f','center',434);
+      text(s.canParry?'E   /   COUNTER NOW':r.delay?(r.hp===1?'ONE LEFT   /   WAIT FOR CYAN':'WAIT FOR CYAN   /   E ON EACH OPENING'):'DRAW IT INTO THE RING     /     E ON CYAN',0,11,14,s.canParry?C.cyan:C.white,'center',434);
     } else {
       const scale=5.9;
-      text(`IRIS   ${s.link+1}/${s.pins}    /    ${s.cooldown?'MISSED   /   RESET':s.inBand?'TAP  E  NOW':'E OR ↓ IN THE GREEN BAND'}`,0,-12,16,s.cooldown?'#ff8c85':s.inBand?C.green:C.white,'center');
+      text(`IRIS   ${s.link+1}/${s.pins}    /    ${s.cooldown?'MISSED   /   RESET':s.inBand?'TAP  E  NOW':'E OR ↓ IN THE GREEN BAND'}`,0,-12,16,s.cooldown?'#ff8c85':s.inBand?C.green:C.white,'center',434);
       ctx.fillStyle='#324555';ctx.fillRect(-33*scale,6,66*scale,11);
       ctx.fillStyle=s.inBand?'#51e4b5':'#23816b';ctx.fillRect((s.center-s.tolerance-33)*scale,4,2*s.tolerance*scale,15);
       ctx.fillStyle='#ffffff';ctx.fillRect((s.phase-33)*scale-2,0,4,23);
@@ -543,7 +572,7 @@ function projector(s:Sim){
   ctx.strokeStyle=tone;ctx.lineWidth=1;
   for(const d of [-1,1]){ctx.beginPath();ctx.moveTo(d*110,62);ctx.lineTo(d*133,62);ctx.lineTo(d*133,52);ctx.stroke();}
   const caption=a?'HOLD  SPACE   /   JUMP':b?'STAND ON BLUE   /   R':step?'R   /   MAKE A STEP':'SHIFT   /   PHASE';
-  text(caption,0,-37,14,tone,'center');
+  text(caption,0,-37,14,tone,'center',270);
   const u=Math.min(1,phase*1.55);
   const bot=(x:number,y:number,isEcho=false)=>drawBot(ctx,x,y,1,phase*14,0,time,isEcho?{kind:'frozen'}:{kind:'player'},y<28);
   ctx.fillStyle='#8eb5e673';ctx.fillRect(-111,31,222,2);
@@ -566,19 +595,19 @@ function projector(s:Sim){
     for(let j=4;j>0;j--){ctx.fillStyle='#8cefff60';ctx.fillRect(-67+146*k-j*8,10,10,13);}
     bot(-61+146*k,28);
   }
-  text(a?'◆   OPTIONAL MEMORY':b?'YOUR ECHO HOLDS THE PAD':step?'JUMP ON YOUR ECHO':'DASH THROUGH VIOLET',0,52,11,a?memoryColor:tone,'center');
+  text(a?'◆   OPTIONAL MEMORY':b?'YOUR ECHO HOLDS THE PAD':step?'JUMP ON YOUR ECHO':'DASH THROUGH VIOLET',0,52,11,a?memoryColor:tone,'center',230);
   ctx.restore();
 }
 
 function renderLevel(s: Sim) {
   const W = s.cols * T, H = s.rows * T;
-  const top = 64 * ui, bottom = 64 * ui;
+  const top = 64 * ui, bottom = 92 * ui; // bottom holds a two-line hint and the key line (view scale only)
   const sc = Math.min((cw - 24 * ui) / W, (ch - top - bottom) / H);
   view = { s: sc, ox: (cw - W * sc) / 2, oy: top + (ch - top - bottom - H * sc) / 2 };
   const key = `${levelIndex}:${sc.toFixed(4)}:${dpr}`;
   if (key !== tileCacheKey) {
-    const label = `TEST ${String(levelIndex + 1).padStart(2, '0')}`;
-    tileCache = renderTiles(s, sc * dpr, label, 'back'); frontCache = renderTiles(s, sc * dpr, label, 'front'); tileCacheKey = key;
+    const stencil = `TEST ${String(levelIndex + 1).padStart(2, '0')}`;
+    tileCache = renderTiles(s, sc * dpr, stencil, 'back'); frontCache = renderTiles(s, sc * dpr, stencil, 'front'); tileCacheKey = key;
   }
   const sk = shake * settings.shake;
   const shx = (Math.random() - 0.5) * sk, shy = (Math.random() - 0.5) * sk;
@@ -711,14 +740,14 @@ function renderLevel(s: Sim) {
 
 function renderHud(s: Sim) {
   const pad = 22 * ui, y = 34 * ui;
-  text(`${String(levelIndex + 1).padStart(2, '0')}`, pad, y, 26 * ui, C.cyan);
-  text(s.def.name, pad + 44 * ui, y, 20 * ui, C.white, 'left', MONO);
-  text(s.hasMemory?'◆':memories.has(s.def.name)?'✦':'◇',pad+(57+s.def.name.length*12.1)*ui,y,17*ui,memoryColor);
+  let left = pad + text(`${String(levelIndex + 1).padStart(2, '0')}`, pad, y, 26 * ui, C.cyan) + 14 * ui;
+  left += text(s.def.name, left, y, 20 * ui, C.white, 'left', cw * 0.34) + 14 * ui;
+  left += text(s.hasMemory?'◆':memories.has(s.def.name)?'✦':'◇',left,y,17*ui,memoryColor) + 20 * ui;
   // tapes
   const n = s.def.tapes;
   let x = cw - pad;
-  text(`${(s.t / 60).toFixed(2)}s`, x, y, 18 * ui, C.dim, 'right');
-  x -= 110 * ui;
+  text(`${(s.t / 60).toFixed(2)}s`, x, y, 18 * ui, C.dim, 'right', 112 * ui);
+  x -= 124 * ui;
   for (let i = n - 1; i >= 0; i--) {
     const used = i < s.takes.length;
     const w = 30 * ui, h = 20 * ui, bx = x - w, by = y - h / 2;
@@ -729,20 +758,22 @@ function renderHud(s: Sim) {
     ctx.beginPath(); ctx.arc(bx + w * 0.32, y, 3 * ui, 0, Math.PI * 2); ctx.arc(bx + w * 0.68, y, 3 * ui, 0, Math.PI * 2); ctx.fill();
     x -= w + 6 * ui;
   }
-  if (n > 0) text('TAPE', x - 6 * ui, y, small(13), C.amber, 'right');
+  if (n > 0) x -= text('TAPE', x - 6 * ui, y, small(13), C.amber, 'right') + 20 * ui;
+  const room = Math.max(40, x - left);
   if (n > s.takes.length && s.status === 'play') {
-    const blink = Math.floor(time * 2) % 2 === 0;
-    text(blink ? '● REC' : '  REC', x - 70 * ui, y, small(13), '#ff5b5b', 'right');
-  } else if (n > 0 && s.takes.length >= n) text('OUT OF TAPE · Z undo · ENTER restart', x - 70 * ui, y, small(13), C.dim, 'right');
+    const rec = text('REC', x, y, small(13), '#ff5b5b', 'right', room);
+    if (Math.floor(time * 2) % 2 === 0) { ctx.beginPath(); ctx.arc(x - rec - 9 * ui, y, 4 * ui, 0, Math.PI * 2); ctx.fill(); }
+  } else if (n > 0 && s.takes.length >= n) text('OUT OF TAPE · Z undo · ENTER restart', x, y, small(13), C.dim, 'right', room);
   // hint / controls
-  const hy = ch - 38 * ui;
-  text(scanning()?fieldNote(s.def.name):s.def.hint, cw / 2, hy, small(17, 12), C.white, 'center', SANS, '600');
+  const hy = ch - 38 * ui, hs = small(16, 13);
+  const hint = wrap(ctx, scanning()?fieldNote(s.def.name):s.def.hint, hs, cw - 40 * ui);
+  hint.forEach((row, i) => text(row, cw / 2, hy - 5 * ui - (hint.length - 1 - i) * hs * 1.3, hs, C.white, 'center'));
   if(scanning())text('SCAN   /   PAUSED     •     VIOLET MEMORY: RECORD OR CARRY TO EXIT     •     RELEASE H',cw/2,hy+22*ui,small(12),memoryColor,'center');
   else text(`${rehearsal?'PRACTICE   /   ':''}${s.phaseKit?(s.dashWait?'SHIFT recharging':'SHIFT dash')+'   ·   ':''}${s.keyCount?`CORES ${s.keys}/${s.keyCount}   ·   `:''}E pulse (or ↓) · R record · Z undo · ENTER rewind · H scan · ESC menu`, cw / 2, hy + 22 * ui, small(13), '#b5c8e5', 'center');
   const duet=duetMessage(s);
   if (duet && !s.rogue && !scanning() && toastT<=0 && screen==='play') {
-    ctx.fillStyle='#080e22ee';ctx.fillRect(cw/2-203*ui,view.oy+9*ui,406*ui,26*ui);
-    text(duet,cw/2,view.oy+22*ui,small(14),s.echoUntil>=s.t?C.cyan:C.amber,'center');
+    ctx.fillStyle='#080e22ee';const dw=Math.min(cw-16,600*ui);ctx.fillRect(cw/2-dw/2,view.oy+9*ui,dw,26*ui);
+    text(duet,cw/2,view.oy+22*ui,small(14),s.echoUntil>=s.t?C.cyan:C.amber,'center',dw-20*ui);
   }
   if (!scanning() && toastT > 0 && (s.status==='dead' || (!s.rogue && !s.lockTick))) {
     ctx.globalAlpha = Math.min(1, toastT * 2);
@@ -754,20 +785,20 @@ function renderHud(s: Sim) {
     ctx.globalAlpha = a;
     ctx.fillStyle = 'rgba(5,8,18,0.55)'; ctx.fillRect(0, ch / 2 - 60 * ui, cw, 120 * ui);
     text(`${sectors[Math.floor(levelIndex/6)]}   //   ${levelIndex+1} OF ${LEVELS.length}`, cw / 2, ch / 2 - 22 * ui, 16 * ui, C.cyan, 'center');
-    text(s.def.name, cw / 2, ch / 2 + 16 * ui, 44 * ui, C.white, 'center', SANS, '800');
+    text(s.def.name, cw / 2, ch / 2 + 16 * ui, 44 * ui, C.white, 'center');
     ctx.globalAlpha = 1;
   }
 }
 
 function renderTitle() {
   const cx = cw / 2, cy = ch * 0.35;
-  scenery(5,0,0,cw,ch);
-  text('B L A C K O U T    /    3 6    M I S S I O N S',cx,cy-87*ui,17*ui,'#ff866f','center');
+  scenery(4,0,0,cw,ch);
+  text('B L A C K O U T    /    3 6    M I S S I O N S',cx,cy-87*ui,17*ui,UV.soft,'center');
   ctx.save();
-  ctx.shadowColor = C.cyan; ctx.shadowBlur = 30 * ui;
-  text('TEACH MODE', cx, cy, 104 * ui, C.white, 'center', SANS, '900');
+  ctx.shadowColor = UV.line; ctx.shadowBlur = 30 * ui;
+  text('TEACH MODE', cx, cy, 104 * ui, '#ffffff', 'center');
   ctx.restore();
-  text('Record a run. Your echo may turn on you.', cx, cy + 74 * ui, 22 * ui, C.amber, 'center', SANS, '600');
+  text('Record a run. Your echo may turn on you.', cx, cy + 74 * ui, small(22, 14), C.amber, 'center');
   // factory scene: lamp cones, robot arms, belt, parade of SERVO + echoes
   const gy = cy + 232 * ui, sc = 2.4 * ui; // low enough that jumping echoes (and their T labels) clear the tagline
   ctx.save(); ctx.translate(cx, gy); ctx.scale(sc, sc);
@@ -816,8 +847,8 @@ function renderTitle() {
   button('PLAY', cx - bw * 1.5 - 16 * ui, by, bw, bh, playFromTitle,true);
   button('LEVELS', cx - bw / 2, by, bw, bh, goSelect);
   button('SETTINGS', cx + bw / 2 + 16 * ui, by, bw, bh, () => openSettings('title'));
-  button('B  /  REHEARSE ANY MISSION',cx-158*ui,by+bh+16*ui,316*ui,39*ui, rehearse);
-  text('SPACE  campaign   /   L  levels   /   M  music',cx,by+bh+82*ui,small(13),C.dim,'center');
+  button('B  /  REHEARSE ANY MISSION',cx-260*ui,by+bh+16*ui,520*ui,39*ui, rehearse);
+  text('SPACE  campaign   /   L  levels   /   M  music',cx,by+bh+82*ui,small(14,12),UV.soft,'center');
 }
 
 function renderSelect() {
@@ -829,29 +860,29 @@ function renderSelect() {
     if(!items[i].locked)buttons.push({...r,act:()=>startLevel(i),label:`CARD ${i+1}`});
   });
   const k=items[selIndex].sector, count=sectorCount(k);
-  text(count===6?transmissions[k]:`◆ ${count}/6   •   RESTORE TRANSMISSION`,26*u,ch-43*u,14*u,memoryColor);
+  text(count===6?transmissions[k]:`◆ ${count}/6   •   RESTORE TRANSMISSION`,26*u,ch-43*u,Math.max(10,14*u),memoryColor,'left',cw/2-130*u);
   button('BACK',cw/2-90*u,ch-65*u,180*u,44*u,()=>{screen='title';});
-  text('ARROWS   /   ENTER   /   ESC',cw-26*u,ch-43*u,14*u,C.dim,'right');
+  text('ARROWS   /   ENTER   /   ESC',cw-26*u,ch-43*u,Math.max(10,14*u),UV.soft,'right',cw/2-130*u);
 }
 
 function panel(w: number, h: number) {
   ctx.fillStyle = 'rgba(3,6,14,0.6)'; ctx.fillRect(0, 0, cw, ch);
   const x = cw / 2 - w / 2, y = ch / 2 - h / 2;
-  rr(ctx, x, y, w, h, 14 * ui); ctx.fillStyle = 'rgba(12,18,38,0.95)'; ctx.fill();
-  ctx.strokeStyle = 'rgba(79,243,255,0.5)'; ctx.lineWidth = 1.5; ctx.stroke();
+  rr(ctx, x, y, w, h, 14 * ui); ctx.fillStyle = UV.panel; ctx.fill();
+  ctx.strokeStyle = UV.line; ctx.lineWidth = 1.5; ctx.stroke();
   return { x, y };
 }
 
 function renderPause() {
   const { y } = panel(360 * ui, 340 * ui);
-  text('PAUSED', cw / 2, y + 48 * ui, 30 * ui, C.white, 'center', SANS, '800');
+  text('PAUSED', cw / 2, y + 48 * ui, 30 * ui, C.white, 'center', 320 * ui);
   pauseItems().forEach((it, i) => button(it.label, cw / 2 - 130 * ui, y + 90 * ui + i * 58 * ui, 260 * ui, 46 * ui, it.act, i === menuIndex));
 }
 
 function renderWon() {
-  const { y } = panel(460 * ui, 356 * ui);
+  const { y } = panel(640 * ui, 408 * ui), inner = 600 * ui;
   const r = lastResult;
-  text(sim?.purged?'THREAT PURGED':'IRIS BREACHED', cw / 2, y + 52 * ui, 34 * ui, C.green, 'center', SANS, '900');
+  text(sim?.purged?'THREAT PURGED':'IRIS BREACHED', cw / 2, y + 52 * ui, 34 * ui, C.green, 'center', inner);
   for (let k = 0; k < 3; k++) {
     const appear = Math.min(1, Math.max(0, (wonTimer - k * 0.25) * 4));
     if (appear <= 0) continue;
@@ -860,18 +891,20 @@ function renderWon() {
     gear(ctx, 0, 0, 24 * ui, 10, time * (k < r.gears ? 1 : 0)); ctx.fill('evenodd'); ctx.restore();
   }
   // what the gears are for (the time/takes lines below turn amber when their gear is earned)
-  text('extraction   /   speed   /   tape economy', cw / 2, y + 160 * ui, small(12), C.dim, 'center');
+  text('extraction   /   speed   /   tape economy', cw / 2, y + 160 * ui, small(13), UV.soft, 'center', inner);
   const d = LEVELS[levelIndex];
-  text(`time ${r.time.toFixed(2)}s  (par ${d.parTime}s)`, cw / 2, y + 188 * ui, 15 * ui, r.time <= d.parTime ? C.amber : C.dim, 'center');
-  text(`takes ${r.takes}  (par ${d.parTakes})`, cw / 2, y + 212 * ui, 15 * ui, r.takes <= d.parTakes ? C.amber : C.dim, 'center');
+  text(`time ${r.time.toFixed(2)}s  (par ${d.parTime}s)`, cw / 2, y + 188 * ui, 15 * ui, r.time <= d.parTime ? C.amber : UV.soft, 'center', inner);
+  text(`takes ${r.takes}  (par ${d.parTakes})`, cw / 2, y + 212 * ui, 15 * ui, r.takes <= d.parTakes ? C.amber : UV.soft, 'center', inner);
   const k=d.sector??0, count=sectorCount(k);
   const result = rehearsal ? 'REHEARSAL   /   NOTHING SAVED' : count===6 ? transmissions[k]
     : sim?.hasMemory ? `◆  MEMORY SAVED    /    ${count} OF 6` : memories.has(d.name) ? '◆  MEMORY RECOVERED' : '◇  FIND THE VIOLET MEMORY';
-  text(result,cw/2,y+234*ui,small(13),memoryColor,'center');
-  const bw = 190 * ui, last = levelIndex + 1 >= LEVELS.length;
+  text(result,cw/2,y+234*ui,small(13),memoryColor,'center',inner);
+  const bw = 250 * ui, last = levelIndex + 1 >= LEVELS.length;
   button(last ? 'FINISH ▶' : 'NEXT ▶', cw / 2 + 8 * ui, y + 252 * ui, bw, 48 * ui, nextLevel, true);
   button('RETRY', cw / 2 - bw - 8 * ui, y + 252 * ui, bw, 48 * ui, () => startLevel(levelIndex));
-  text(`ENTER ${last ? 'finish' : 'next'} · R retry · ESC levels`, cw / 2, y + 328 * ui, small(12), C.dim, 'center');
+  if (reviewFailed) text('Review could not open in this browser.', cw / 2, y + 334 * ui, small(13), UV.soft, 'center', inner);
+  else if (lastRun) button('C  /  REVIEW RUN', cw / 2 - bw - 8 * ui, y + 312 * ui, bw * 2 + 16 * ui, 44 * ui, openReview);
+  text(`ENTER ${last ? 'finish' : 'next'} · R retry · ESC levels`, cw / 2, y + 382 * ui, small(13), UV.soft, 'center', inner);
 }
 
 // A light for each recovered tape, in mission order. The last one brings the echo back.
@@ -910,9 +943,9 @@ function renderEnd() {
   const reunited=!rehearsal&&memories.size===LEVELS.length;
   if(!rehearsal)homecoming(reunited);
   ctx.save(); ctx.shadowColor = C.green; ctx.shadowBlur = 26 * ui;
-  text(reunited?'ALL ECHOES HOME':'BLACKOUT ENDED', cw / 2, ch * 0.32, 56 * ui, C.white, 'center', SANS, '900'); ctx.restore();
-  text(`${rehearsal?"Rehearsal complete.":"SERVO restored the grid."} ${total} / ${LEVELS.length * 3} gears.`, cw / 2, ch * 0.42, 20 * ui, C.amber, 'center', SANS, '600');
-  if(!rehearsal)text(reunited?'The last echo takes your hand. Nobody gets left on tape.':`◆ ${memories.size} / ${LEVELS.length}   ·   Restore every memory to bring the echoes home.`,cw/2,ch*.48,16*ui,memoryColor,'center',SANS);
+  text(reunited?'ALL ECHOES HOME':'BLACKOUT ENDED', cw / 2, ch * 0.32, 56 * ui, C.white, 'center'); ctx.restore();
+  text(`${rehearsal?"Rehearsal complete.":"SERVO restored the grid."} ${total} / ${LEVELS.length * 3} gears.`, cw / 2, ch * 0.42, small(20, 14), C.amber, 'center');
+  if(!rehearsal)text(reunited?'The last echo takes your hand. Nobody gets left on tape.':`◆ ${memories.size} / ${LEVELS.length}   ·   Restore every memory to bring the echoes home.`,cw/2,ch*.48,small(16,12),memoryColor,'center');
   text('Made for OpenGame Game Jam #1 by Shiva Karri', cw / 2, ch * 0.55, 16 * ui, C.dim, 'center');
   text('Code, art and sound are procedural and original.', cw / 2, ch * 0.59, 14 * ui, C.dim, 'center');
   button('LEVELS', cw / 2 - 100 * ui, ch * 0.7, 200 * ui, 48 * ui, goSelect, true);
@@ -1000,8 +1033,7 @@ function dynamicProps(s: Sim) {
       ctx.fillStyle = 'rgba(5,8,18,0.7)'; ctx.beginPath(); ctx.arc(x, y, 11, 0, Math.PI * 2); ctx.fill();
       ctx.strokeStyle = f < 0.35 && Math.floor(time * 8) % 2 ? C.magenta : C.ch[c]; ctx.lineWidth = 3;
       ctx.beginPath(); ctx.arc(x, y, 9, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * f); ctx.stroke();
-      ctx.font = 'bold 8px ui-monospace, Menlo, monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = C.white;
-      ctx.fillText((s.timers[c] / 60).toFixed(1), x, y + 0.5);
+      text((s.timers[c] / 60).toFixed(1), x, y + 0.5, 8, C.white, 'center', 15);
     }
   }
   // lifts
@@ -1058,26 +1090,27 @@ function drawDebris() {
 // ---------- settings screen ----------
 function renderSettings() {
   const items = settingItems();
-  const { y } = panel(460 * ui, (110 + items.length * 58) * ui);
-  text('SETTINGS', cw / 2, y + 46 * ui, 30 * ui, C.white, 'center', SANS, '800');
+  const { y } = panel(640 * ui, (124 + items.length * 58) * ui);
+  text('SETTINGS', cw / 2, y + 46 * ui, 30 * ui, C.white, 'center');
   items.forEach((it, i) => {
-    const bx = cw / 2 - 190 * ui, by = y + 84 * ui + i * 58 * ui, bw = 380 * ui, bh = 46 * ui;
+    const bx = cw / 2 - 280 * ui, by = y + 84 * ui + i * 58 * ui, bw = 560 * ui, bh = 46 * ui;
     const hover = mouse.x >= bx && mouse.x <= bx + bw && mouse.y >= by && mouse.y <= by + bh;
     const on = hover || i === setIndex;
     rr(ctx, bx, by, bw, bh, 8 * ui);
-    ctx.fillStyle = on ? 'rgba(79,243,255,0.16)' : 'rgba(20,30,60,0.75)'; ctx.fill();
-    ctx.strokeStyle = on ? C.cyan : 'rgba(79,243,255,0.35)'; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.fillStyle = on ? UV.on : UV.off; ctx.fill();
+    ctx.strokeStyle = on ? UV.pale : UV.edge; ctx.lineWidth = 1.5; ctx.stroke();
+    const size = small(16, 13);
     if (it.value) {
-      text(it.label, bx + 18 * ui, by + bh / 2 + 1, 15 * ui, on ? C.white : C.dim, 'left');
-      text(`◀ ${it.value} ▶`, bx + bw - 18 * ui, by + bh / 2 + 1, 15 * ui, C.amber, 'right');
+      text(it.label, bx + 18 * ui, by + bh / 2 + 1, size, on ? '#ffffff' : UV.soft, 'left', bw * 0.6);
+      text(`◀ ${it.value} ▶`, bx + bw - 18 * ui, by + bh / 2 + 1, size, C.amber, 'right', bw * 0.3);
       buttons.push({ x: bx, y: by, w: bw / 2, h: bh, act: () => { setIndex = i; it.adj(-1); }, label: `${it.label} -` });
       buttons.push({ x: bx + bw / 2, y: by, w: bw / 2, h: bh, act: () => { setIndex = i; it.adj(1); }, label: `${it.label} +` });
     } else {
-      text(it.label, bx + bw / 2, by + bh / 2 + 1, 15 * ui, on ? C.white : C.dim, 'center');
+      text(it.label, bx + bw / 2, by + bh / 2 + 1, size, on ? '#ffffff' : UV.soft, 'center');
       buttons.push({ x: bx, y: by, w: bw, h: bh, act: () => it.adj(1), label: it.label });
     }
   });
-  text('←/→ change · ↑/↓ select · ESC back', cw / 2, y + (100 + items.length * 58) * ui, small(12), C.dim, 'center');
+  text('←/→ change · ↑/↓ select · ESC back', cw / 2, y + (98 + items.length * 58) * ui, small(13), UV.soft, 'center', 600 * ui);
 }
 
 // ---------- take timeline under the HUD ----------
@@ -1125,6 +1158,7 @@ requestAnimationFrame(() => requestAnimationFrame(() => { try { og()?.ready?.();
   get settings() { return { ...settings }; },
   get best() { return JSON.parse(JSON.stringify(save.best)); },
   get counts() { return { parts: parts.length, bits: bits.length, takes: sim?.takes.length ?? 0 }; },
+  get run() { return lastRun; },
   get canvas() { return { w: cv.width, h: cv.height, cw, ch, dpr }; },
 };
 

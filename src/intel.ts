@@ -1,6 +1,7 @@
 // The scanner is a paused tactical view; notes are hints, not automated solutions.
 import type {Sim} from './sim';
 import {LEVELS} from './levels';
+import {label as write} from './type';
 const notes: Record<string,string> = {
   "BOOT SEQUENCE": "Violet diamonds are optional. Hold SPACE for height. Release H to run.",
   "HOLD": "Stop on the blue pad before R. On the next pass, let the tape hold it.",
@@ -76,7 +77,7 @@ export function drawMemory(c:CanvasRenderingContext2D,s:Sim,still:boolean){
 }
 export function circuits(c:CanvasRenderingContext2D,s:Sim){
   c.save(); c.fillStyle='#04091866';c.fillRect(0,0,960,544);
-  c.lineWidth=2;c.font='bold 13px monospace';c.textAlign='center';c.textBaseline='middle';
+  c.lineWidth=2;c.textAlign='center';c.textBaseline='middle';
   for(const p of s.plates){
     const color=['#8abbff','#ecaaff'][p.ch], x=p.x+p.w/2,y=p.y-12;
     const targets=[...s.doors,...s.lasers].filter(d=>d.ch===p.ch);
@@ -89,7 +90,7 @@ export function circuits(c:CanvasRenderingContext2D,s:Sim){
     c.setLineDash([]);
     for(const [dx,dy] of [[x,y],...nodes]){
       c.fillStyle='#0d132b';c.fillRect(dx-11,dy-10,22,20);c.strokeRect(dx-11,dy-10,22,20);
-      c.fillStyle=color;c.fillText(p.ch?'B':'A',dx,dy);
+      c.fillStyle=color;write(c,p.ch?'B':'A',dx,dy,13);
     }
   }
   c.restore();
@@ -100,7 +101,7 @@ export function duetArt(c:CanvasRenderingContext2D,s:Sim){
   const [a,b,x,y,span]=s.def.duet;
   const armed=s.takes.some(t=>t.tone);
   c.save();
-  c.font='bold 11px ui-monospace,monospace';c.textBaseline='middle';c.textAlign='center';
+  c.textBaseline='middle';c.textAlign='center';
   c.strokeStyle=s.synced?'#79fbd788':'#e4f1fe55';c.setLineDash([2,6]);c.lineWidth=1.5;
   c.beginPath(); c.moveTo(a*32+16,b*32+16);
   c.quadraticCurveTo((a+x+1)*16, Math.min(b,y)*32-48,x*32+16,y*32+16);c.stroke();c.setLineDash([]);
@@ -116,7 +117,7 @@ export function duetArt(c:CanvasRenderingContext2D,s:Sim){
     c.stroke();
     const label=s.synced?'SYNC':tape?(armed?'TAPE':s.recordingTone?'GOT IT':'ECHO'):'YOU';
     const below=ty>1&&s.solidAt(tx,ty-1), ly=below?25:-25;
-    c.fillStyle='#0a1025f4';c.fillRect(-23,ly-7,46,14);c.fillStyle=col;c.fillText(label,0,ly);c.restore();
+    c.fillStyle='#0a1025f4';c.fillRect(-33,ly-8,66,16);c.fillStyle=col;write(c,label,0,ly,12,62);c.restore();
   }
   fork(a,b,true,s.echoUntil);fork(x,y,false,s.liveUntil);c.restore();
 }

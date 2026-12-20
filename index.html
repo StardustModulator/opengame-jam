@@ -11,10 +11,63 @@
   body::after { content:""; display:block; position:fixed; inset:0; pointer-events:none;
     background:radial-gradient(ellipse at center,transparent 56%,rgba(2,5,19,.30)),repeating-linear-gradient(0deg,transparent 0 2px,#0000000d 2px 3px) }
   canvas { display: block; width: 100vw; height: 100vh; outline: none; cursor: default; }
+  @font-face { font-family: "Dune Rise"; src: url("/fonts/Dune_Rise.woff2") format("woff2"); font-display: swap; }
+  /* Ultraviolet: hex first, the printed OKLCH where supported */
+  :root { --uv1: #E7E7FF; --uv2: #CECBFF; --uv4: #997EFF; --uv5: #8254EE; --uv7: #512296; --uv9: #29094A; --ink: #130A26; --card: #1C1136; }
+  @supports (color: oklch(0.5 0.1 292)) { :root { --uv1: oklch(0.94 0.055 285); --uv5: oklch(0.58 0.220 292); --uv9: oklch(0.24 0.110 300); } }
+  html, body, body *, #review * { font-family: "Dune Rise", sans-serif !important; font-synthesis: none; }
+  #review { box-sizing: border-box; width: min(1040px, calc(100vw - 24px)); max-width: none; max-height: calc(100dvh - 24px); margin: auto; padding: 0;
+    overflow: auto; overscroll-behavior: contain; border: 1px solid var(--uv7); border-radius: 12px; background: var(--ink); color: #F5F3FF;
+    font-size: 16px; line-height: 1.7; font-weight: normal; overflow-wrap: break-word; }
+  #review::backdrop { background: rgba(5,2,14,.78); }
+  #review * { box-sizing: border-box; font-weight: normal; }
+  #review header { padding: 28px clamp(16px,4vw,40px); background: linear-gradient(120deg,var(--uv9),var(--uv7)); }
+  #review h1 { margin: 4px 0 8px; font-size: clamp(22px,4.6vw,40px); line-height: 1.25; outline: none; }
+  #review h2 { margin: 0 0 14px; font-size: 20px; line-height: 1.4; color: var(--uv2); }
+  #review h3 { margin: 0 0 6px; font-size: 18px; line-height: 1.5; }
+  #review p { margin: 0 0 8px; max-width: 62em; }
+  #review section { padding: 24px clamp(16px,4vw,40px) 8px; }
+  #review ol, #review ul { margin: 0; padding: 0; list-style: none; }
+  #review ol li { margin-bottom: 12px; padding: 16px; background: var(--card); border-radius: 8px; }
+  #review ol li:first-child { box-shadow: inset 0 0 0 2px var(--uv4); }
+  #review .goal { margin: 0; color: var(--uv2); }
+  #review table { width: 100%; border-collapse: collapse; text-align: left; }
+  #review th, #review td { padding: 10px 12px 10px 0; border-bottom: 1px solid var(--uv7); vertical-align: top; }
+  #review thead th { color: var(--uv2); }
+  #review td span { display: block; color: var(--uv2); }
+  #review td .missed { color: #FFC35A; }
+  #review .pace { display: flex; gap: 2px; height: 28px; }
+  #review .pace i { flex: 0 1 0; min-width: 3px; }
+  #review .legend { display: flex; flex-wrap: wrap; gap: 6px 24px; margin: 12px 0 8px; }
+  #review .legend i { display: inline-block; width: 14px; height: 14px; margin-right: 10px; }
+  #review i.moving { background: var(--uv5); } #review i.still { background: #FFC35A; } #review i.iris { background: var(--uv1); }
+  #review i.late { background: repeating-linear-gradient(45deg,var(--uv2) 0 3px,transparent 3px 6px); }
+  #review svg { display: block; width: 100%; height: auto; margin-bottom: 12px; background: #0B0518; border-radius: 8px; }
+  #review .walls rect { fill: #37225F; }
+  #review .start { fill: none; stroke: var(--uv1); stroke-width: 3; } #review .exit { fill: var(--uv5); }
+  #review polyline { fill: none; stroke: var(--uv1); stroke-width: 5; stroke-linejoin: round; stroke-linecap: round; }
+  #review .fault { stroke: #FFC35A; stroke-width: 5; fill: none; }
+  #review .mark circle { fill: #FFC35A; stroke: #130A26; stroke-width: 4; } #review .mark text { fill: #130A26; font-size: 32px; }
+  #review nav { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; gap: 12px; padding: 16px clamp(16px,4vw,40px); background: var(--ink); border-top: 1px solid var(--uv7); }
+  #review button { flex: 1 1 200px; min-height: 48px; padding: 10px 16px; font-size: 16px; line-height: 1.4; color: #F5F3FF; background: var(--card); border: 1px solid var(--uv4); border-radius: 8px; cursor: pointer; }
+  #review button.primary { background: var(--uv5); color: #FFFFFF; }
+  #review button:hover { border-color: #FFFFFF; }
+  #review button:focus-visible { outline: 3px solid var(--uv1); outline-offset: 3px; }
+  @media (max-width: 720px) {
+    #review thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    #review table, #review tbody, #review tr, #review td, #review tbody th { display: block; }
+    #review tr { padding: 12px 0; border-bottom: 1px solid var(--uv7); }
+    #review tbody th, #review td { padding: 2px 0; border: 0; }
+    #review tbody th { font-size: 18px; color: var(--uv2); }
+    #review td::before { content: attr(data-label) ": "; }
+    #review td span { display: inline; margin-left: .6em; }
+  }
+  @media (max-width: 720px), (max-height: 520px) { #review nav { position: static; } }
 </style>
 </head>
 <body>
-<canvas id="game" tabindex="0" aria-label="TEACH MODE Blackout. Space starts, B rehearses, arrows move, Space jumps, R records, E pulses, Shift dashes, hold H to scan."></canvas>
+<canvas id="game" tabindex="0" aria-label="TEACH MODE Blackout. Space starts, B rehearses, arrows move, Space jumps, R records, E pulses, Shift dashes, hold H to scan. After a clear, C opens a readable run review."></canvas>
+<dialog id="review" aria-labelledby="review-title"></dialog>
 <script type="module" src="/src/main.ts"></script>
 </body>
 </html>
