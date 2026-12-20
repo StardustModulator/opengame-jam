@@ -2,7 +2,7 @@
 type Ctx = CanvasRenderingContext2D;
 type Item = { name: string; sector: number; locked: boolean; gears: number; fragment: boolean };
 type Rect = { x: number; y: number; w: number; h: number };
-const TAU = Math.PI * 2, SANS = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif', MONO = 'ui-monospace, "SF Mono", Menlo, Consolas, monospace';
+const TAU = Math.PI * 2, FACE = '"Dune Rise", sans-serif'; // same face as type.ts; no imports, so plain node can load this file
 const WHITE = '#f2f6ff', DIM = '#8d9ac4', AMBER = '#ffc35a', DIAMOND = '#e5abff';
 const SECTORS = ['Assembly', 'Turbines', 'Foundry', 'Abyss', 'Array', 'Eclipse'];
 const ACCENTS = ['#f0cf6a', '#4fe3b0', '#ff8148', '#4db2ff', '#b596ff', '#ff5f8f'];
@@ -76,16 +76,20 @@ export function drawBoard(ctx: Ctx, w: number, h: number, items: Item[], selecte
   const cw = (w - pad * 2 - rail - gx * 5) / 6, ch = (h - top - 92 * s - gy * 5) / 6, cut = 11 * s;
   const rects = Array.from({ length: 36 }, (_, i): Rect => ({ x: pad + rail + (i % 6) * (cw + gx), y: top + Math.floor(i / 6) * (ch + gy), w: cw, h: ch }));
   const hue = (i: number) => Math.max(0, Math.min(5, Math.floor(items[i]?.sector ?? i / 6)));
-  const say = (t: string, x: number, y: number, size: number, color: string, align: CanvasTextAlign = 'left', font = `700 ${size}px ${MONO}`, max?: number) => {
-    c.font = font; c.textAlign = align; c.fillStyle = color;
-    if (max === undefined) c.fillText(t, x, y); else c.fillText(t, x, y, max);
+  // The face is wide: shrink to `max`, condense below 9.5px. Returns the drawn width.
+  const say = (t: string, x: number, y: number, size: number, color: string, align: CanvasTextAlign = 'left', max = Infinity) => {
+    c.font = `${size}px ${FACE}`;
+    const full = c.measureText(t).width, px = full > max ? Math.max(Math.min(size, 9.5), size * max / full) : size, w = full * px / size;
+    c.font = `${px}px ${FACE}`; c.textAlign = align; c.fillStyle = color;
+    if (w > max + 0.5) c.fillText(t, x, y, max); else c.fillText(t, x, y);
+    return Math.min(w, max);
   };
   c.save(); c.globalAlpha = 1; c.globalCompositeOperation = 'source-over'; c.textBaseline = 'middle'; c.lineJoin = 'miter';
 
   // Backdrop: deep space, a key light in the focused sector's colour, stars, and a lit console deck.
   const focus = rects[selected], lit = ACCENTS[focus ? hue(selected) : 3];
   const sky = c.createLinearGradient(0, 0, 0, h);
-  sky.addColorStop(0, '#0c1430'); sky.addColorStop(0.5, '#070b1a'); sky.addColorStop(1, '#03050c');
+  sky.addColorStop(0, '#29094a'); sky.addColorStop(0.5, '#130a26'); sky.addColorStop(1, '#07030f');
   c.fillStyle = sky; c.fillRect(0, 0, w, h);
   const key = c.createRadialGradient(w * 0.5, -h * 0.1, 0, w * 0.5, -h * 0.1, w * 0.6);
   key.addColorStop(0, lit + '38'); key.addColorStop(1, lit + '00'); c.fillStyle = key; c.fillRect(0, 0, w, h);
@@ -97,12 +101,13 @@ export function drawBoard(ctx: Ctx, w: number, h: number, items: Item[], selecte
   line(c, pad, 68 * s, w / 2 - 270 * s, 68 * s, w / 2 - 256 * s, 62 * s, w / 2 + 256 * s, 62 * s, w / 2 + 270 * s, 68 * s, w - pad, 68 * s); c.stroke();
 
   // Header: focused sector, title, recovered totals.
-  say(practice ? 'REHEARSAL   /   NO SAVE' : 'MISSION SELECT', w / 2, 36 * s, 30 * s, WHITE, 'center', `800 ${30 * s}px ${SANS}`);
+  say(practice ? 'REHEARSAL   /   NO SAVE' : 'MISSION SELECT', w / 2, 36 * s, 30 * s, WHITE, 'center', 490 * s);
   const small = Math.max(10, 14 * s), hy = 40 * s;
-  if (focus) say(`SECTOR ${hue(selected) + 1}  ${SECTORS[hue(selected)].toUpperCase()}`, pad, hy, small, lit);
+  if (focus) say(`SECTOR ${hue(selected) + 1}  ${SECTORS[hue(selected)].toUpperCase()}`, pad, hy, small, lit, 'left', w / 2 - 280 * s - pad);
   const total = items.reduce((n, it) => n + it.gears, 0), found = items.filter((it) => it.fragment).length;
-  say(`${total} / ${items.length * 3}`, w - pad, hy, small, AMBER, 'right'); gear(c, w - pad - 6.8 * small, hy, 0.57 * small);
-  if (found) { say(`${found}`, w - pad - 8.4 * small, hy, small, DIAMOND, 'right'); diamond(c, w - pad - 10.6 * small, hy, 0.57 * small); }
+  let edge = w - pad - say(`${total} / ${items.length * 3}`, w - pad, hy, small, AMBER, 'right') - small;
+  gear(c, edge, hy, 0.57 * small); edge -= 1.6 * small;
+  if (found) { edge -= say(`${found}`, edge, hy, small, DIAMOND, 'right') + small; diamond(c, edge, hy, 0.57 * small); }
 
   // Sector rail: a lit strip behind each row, its emblem and its name.
   SECTORS.forEach((name, k) => {
@@ -111,7 +116,7 @@ export function drawBoard(ctx: Ctx, w: number, h: number, items: Item[], selecte
     c.fillStyle = strip; c.fillRect(pad, y, w - pad * 2, ch);
     c.fillStyle = ACCENTS[k]; c.fillRect(pad, y, 3 * s, ch);
     emblem(c, k, pad + rail / 2, y + ch * 0.38, 21 * s, 1);
-    say(name, pad + rail / 2, y + ch * 0.82, 14 * s, WHITE, 'center', `700 ${Math.max(10, 14 * s)}px ${SANS}`);
+    say(name, pad + rail / 2, y + ch * 0.82, Math.max(10, 14 * s), WHITE, 'center', rail - 10 * s);
   });
   if (focus) { // the halo goes under every card so neighbours stay crisp
     c.save(); c.shadowColor = lit; c.shadowBlur = 22 * s; c.fillStyle = '#0a1024'; plate(c, focus, cut); c.fill(); c.restore();
@@ -135,19 +140,19 @@ export function drawBoard(ctx: Ctx, w: number, h: number, items: Item[], selecte
       c.strokeStyle = WHITE; c.lineWidth = Math.max(1.5, 2 * s); c.beginPath(); line(c, l, t + q, l, t, l + q, t); line(c, e - q, b, e, b, e, b - q); c.stroke();
     }
     const ty = y + ch * 0.29, left = x + 13 * s, right = x + cw - 17 * s;
-    say(String(i + 1).padStart(2, '0'), left, ty, 21 * s, locked ? '#66749f' : col, 'left', `800 ${21 * s}px ${MONO}`);
+    const number = say(String(i + 1).padStart(2, '0'), left, ty, 21 * s, locked ? '#66749f' : col);
     if (locked) {
       c.fillStyle = c.strokeStyle = DIM; c.lineWidth = 1.6 * s; c.fillRect(right - 5 * s, ty - 1 * s, 10 * s, 8 * s);
       c.beginPath(); ring(c, right, ty - 1 * s, 3.4 * s, Math.PI, TAU); c.stroke();
-      say(i ? `CLEAR ${String(i).padStart(2, '0')}` : 'LOCKED', right - 10 * s, ty + 1 * s, Math.max(9, 11 * s), DIM, 'right');
+      say(i ? `CLEAR ${String(i).padStart(2, '0')}` : 'LOCKED', right - 10 * s, ty + 1 * s, Math.max(9, 11 * s), DIM, 'right', right - 16 * s - left - number);
     } else {
       for (let g = 0; g < 3; g++) { c.fillStyle = g < it.gears ? AMBER : 'rgba(141,154,196,0.28)'; gear(c, right - (2 - g) * 18 * s, ty, 7.5 * s); }
       if (it.fragment) diamond(c, right - 57 * s, ty, 8 * s);
     }
-    const size = Math.max(10, 14 * s), room = cw - 25 * s, font = `700 ${size}px ${SANS}`, tone = locked ? '#94a1ca' : WHITE, ny = y + ch * 0.68;
-    c.font = font;
+    const size = Math.max(10, 14 * s), room = cw - 25 * s, tone = locked ? '#94a1ca' : WHITE, ny = y + ch * 0.68;
+    c.font = `${size}px ${FACE}`;
     const gap = it.name.lastIndexOf(' '), rows = gap > 0 && c.measureText(it.name).width > room ? [it.name.slice(0, gap), it.name.slice(gap + 1)] : [it.name];
-    rows.forEach((t, n) => say(t, left, ny + (n - (rows.length - 1) / 2) * size * 1.08, size, tone, 'left', font, room));
+    rows.forEach((t, n) => say(t, left, ny + (n - (rows.length - 1) / 2) * size * 1.08, size, tone, 'left', room));
   });
   c.restore();
   return rects;

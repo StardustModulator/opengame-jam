@@ -1,4 +1,5 @@
 import { Sim, T, BW, BH } from './sim';
+import { label as write } from './type';
 
 export const C = {
   bg0: '#070b16', bg1: '#0d1530', grid: 'rgba(79,243,255,0.05)',
@@ -88,9 +89,8 @@ export function drawBot(ctx: CanvasRenderingContext2D, cx: number, by: number, f
   ctx.fillStyle = frozen ? '#a07a40' : isP ? C.magenta : C.amber;
   ctx.beginPath(); ctx.arc(cx + wob, y - 3, 2.4, 0, Math.PI * 2); ctx.fill();
   if (style.label) {
-    ctx.font = 'bold 9px ui-monospace, Menlo, Consolas, monospace';
     ctx.textAlign = 'center'; ctx.fillStyle = frozen ? '#ffd79a' : C.amber;
-    ctx.fillText(style.label, cx, y - 9);
+    write(ctx, style.label, cx, y - 9, 10);
   }
   ctx.restore();
 }
@@ -115,8 +115,8 @@ export function renderTiles(sim: Sim, scale: number, label = '', layer: 'back' |
   for (let x = 0; x < W; x += T * 6) for (let y = 0; y < H; y += T * 4) { rr(ctx, x + 6, y + 6, T * 6 - 12, T * 4 - 12, 8); ctx.stroke(); }
   // stencilled chamber label
   if (label) {
-    ctx.save(); ctx.font = `900 ${T * 3.2}px system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillStyle = 'rgba(95,216,255,0.035)'; ctx.fillText(label, W / 2, H * 0.36); ctx.restore();
+    ctx.save(); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = 'rgba(95,216,255,0.035)'; write(ctx, label, W / 2, H * 0.36, T * 3.2, W * 0.86); ctx.restore();
   }
   // back-wall machinery: pipes, cables, lamps (drawn before walls so walls cover them)
   const rnd = mulberry(sim.cols * 31 + sim.rows * 7 + label.length * 13 + sim.def.name.length);
